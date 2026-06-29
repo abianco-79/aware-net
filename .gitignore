@@ -1,0 +1,28 @@
+# Dati grezzi (troppo pesanti per GitHub)
+data/raw/
+data/processed/
+
+# Modelli salvati (si rigenerano con il training)
+ml/autoencoder.pt
+ml/scaler.pkl
+ml/lstm.pt
+ml/lstm_scaler.pkl
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.env
+mininet_env/
+
+# Risultati grafici
+results/*.png
+
+# WSL artifacts
+.DS_Store
+Thumbs.db
+*.deb
+*.run
+exit
+pingall
