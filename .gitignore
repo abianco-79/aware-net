@@ -26,3 +26,12 @@ Thumbs.db
 *.run
 exit
 pingall
+# Modelli serializzati (troppo pesanti, si rigenerano)
+experiments_A/ml/*.pkl
+experiments_A/ml/*.pt
+experiments_B/ml/*.pkl
+experiments_B/ml/*.pt
+experiments_C/ml/*.pkl
+experiments_C/ml/*.pt
+*.pkl
+*.pt
