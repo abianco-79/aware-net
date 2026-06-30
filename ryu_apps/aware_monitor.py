@@ -1,4 +1,3 @@
-# ryu_apps/aware_monitor.py
 from ryu.base import app_manager
 from ryu.controller import ofp_event
 from ryu.controller.handler import MAIN_DISPATCHER, DEAD_DISPATCHER, set_ev_cls
@@ -19,23 +18,20 @@ class AwareMonitor(app_manager.RyuApp):
         self.monitor_thread = hub.spawn(self._monitor_loop)
         self._init_csv()
 
-def _init_csv(self):
-    os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
-    # Scrivi l'header SOLO se il file non esiste già
-    # (evita di sovrascrivere dati raccolti in sessioni precedenti)
-    if not os.path.exists(OUTPUT_FILE):
-        with open(OUTPUT_FILE, 'w', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                'timestamp', 'datapath_id', 'port_no',
-                'rx_bytes', 'tx_bytes', 'rx_packets', 'tx_packets',
-                'rx_errors', 'tx_errors', 'rx_dropped', 'tx_dropped'
-            ])
-        self.logger.info(f"CSV creato: {OUTPUT_FILE}")
-    else:
-        n_righe = sum(1 for _ in open(OUTPUT_FILE)) - 1
-        self.logger.info(f"CSV esistente trovato: {OUTPUT_FILE} "
-                         f"({n_righe} righe esistenti, modalità append)")
+    def _init_csv(self):
+        os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
+        if not os.path.exists(OUTPUT_FILE):
+            with open(OUTPUT_FILE, 'w', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow([
+                    'timestamp', 'datapath_id', 'port_no',
+                    'rx_bytes', 'tx_bytes', 'rx_packets', 'tx_packets',
+                    'rx_errors', 'tx_errors', 'rx_dropped', 'tx_dropped'
+                ])
+            self.logger.info(f"CSV creato: {OUTPUT_FILE}")
+        else:
+            n_righe = sum(1 for _ in open(OUTPUT_FILE)) - 1
+            self.logger.info(f"CSV esistente trovato: {OUTPUT_FILE} ({n_righe} righe esistenti, modalita append)")
 
     @set_ev_cls(ofp_event.EventOFPStateChange,
                 [MAIN_DISPATCHER, DEAD_DISPATCHER])
@@ -65,7 +61,7 @@ def _init_csv(self):
         dp_id = ev.msg.datapath.id
         rows = []
         for stat in ev.msg.body:
-            if stat.port_no > 100:   # salta porte interne OVS
+            if stat.port_no > 100:
                 continue
             rows.append([
                 ts, dp_id, stat.port_no,
