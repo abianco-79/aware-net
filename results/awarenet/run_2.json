@@ -1,0 +1,8 @@
+{
+  "run": 2,
+  "app_730_latenza": 1.22,
+  "app_730_plr": 0.0,
+  "api_gw_latenza": 201.59,
+  "api_gw_plr": 30.0,
+  "ping_elapsed_s": 4.29
+}

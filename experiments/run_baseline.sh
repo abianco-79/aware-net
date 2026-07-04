@@ -19,23 +19,12 @@ for i in $(seq 1 $N_RUNS); do
     echo "--- RUN $i/$N_RUNS ---"
     OUTFILE="$RESULTS_DIR/run_${i}.json"
 
-    # Misura latenza prima del picco (baseline)
-    echo "Misura latenza pre-picco..."
-    LATENZA_PRE=$(python3 -c "
-import subprocess, re, json
-result = subprocess.run(
-    ['sudo', 'mn', '--test', 'pingall', '--topo', 'single,4'],
-    capture_output=True, text=True, timeout=60
-)
-# Estrai RTT medio dall'output
-lines = result.stdout + result.stderr
-rtts = re.findall(r'rtt.*?=.*?([\d.]+)/([\d.]+)/([\d.]+)', lines)
-if rtts:
-    print(rtts[0][1])  # RTT medio
-else:
-    print('0')
-" 2>/dev/null)
-
+    # (rimossa misura latenza pre-picco: causava conflitto con topologia attiva)
+    # Pulisci server iperf3 precedenti e avvia uno fresco
+    sudo mnexec -a $(pgrep -f "mininet:db_fiscale") pkill iperf3 2>/dev/null || true
+    sleep 1
+    sudo mnexec -a $(pgrep -f "mininet:db_fiscale") iperf3 -s -D
+    sleep 2
     # Genera traffico di picco via mnexec sugli host Mininet
     echo "Generazione traffico picco (${DURATA_PICCO}s)..."
     START_TIME=$(date +%s%N)

@@ -7,7 +7,7 @@ import csv, os, time
 from datetime import datetime
 
 OUTPUT_FILE = os.path.expanduser('~/aware_net/data/raw/metriche_rete.csv')
-POLL_INTERVAL = 5  # secondi
+POLL_INTERVAL = 5
 
 class AwareMonitor(app_manager.RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
@@ -20,7 +20,7 @@ class AwareMonitor(app_manager.RyuApp):
 
     def _init_csv(self):
         os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
-        if not os.path.exists(OUTPUT_FILE):
+        if not os.path.exists(OUTPUT_FILE) or os.path.getsize(OUTPUT_FILE) == 0:
             with open(OUTPUT_FILE, 'w', newline='') as f:
                 writer = csv.writer(f)
                 writer.writerow([

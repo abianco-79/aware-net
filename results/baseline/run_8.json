@@ -1,0 +1,7 @@
+{
+  "run": 8,
+  "configurazione": "baseline",
+  "scenario": "S2_UDP_saturante",
+  "latenza_ms": 397.8,
+  "plr_ping_pct": 20.0
+}

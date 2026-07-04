@@ -36,3 +36,10 @@ experiments_C/ml/*.pt
 *.pkl
 *.pt
 ml/
+# Log e file temporanei esperimenti
+results/audit_trail.csv
+results/forecaster_log.csv
+results/awarenet/iperf_run_*.json
+results/baseline/iperf_run_*.json
+experiments_C/results/
+experiments_C/ml/*.pt
