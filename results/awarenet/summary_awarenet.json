@@ -1,0 +1,22 @@
+{
+  "configurazione": "awarenet",
+  "latenza_ref_730_ms": 5.339,
+  "latenza_ref_api_ms": 7.722,
+  "n_runs": 10,
+  "app_730_latenza": {
+    "mean": 1.24,
+    "std": 0.09
+  },
+  "app_730_plr": {
+    "mean": 0.0,
+    "std": 0.0
+  },
+  "api_gw_latenza": {
+    "mean": 201.75,
+    "std": 0.28
+  },
+  "api_gw_plr": {
+    "mean": 27.5,
+    "std": 6.8
+  }
+}

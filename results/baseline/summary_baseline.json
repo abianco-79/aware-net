@@ -1,0 +1,13 @@
+{
+  "configurazione": "baseline",
+  "latenza_ref_ms": 2.458,
+  "n_runs": 10,
+  "latenza_ms": {
+    "mean": 398.18,
+    "std": 0.59
+  },
+  "plr_ping_pct": {
+    "mean": 28.0,
+    "std": 6.0
+  }
+}
