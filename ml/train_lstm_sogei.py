@@ -24,8 +24,8 @@ MODEL_PATH  = os.path.expanduser('~/aware_net/ml/lstm_sogei.pt')
 SCALER_PATH = os.path.expanduser('~/aware_net/ml/lstm_sogei_scaler.pkl')
 
 SEED       = 42
-W          = 96   # finestra 24h a granularità 5min
-H          = 12    # orizzonte previsione 60min
+W          = 96   # finestra: 96 step da 15 min (dati campionati 1 su 3) = 24h
+H          = 12    # orizzonte: 12 step da 15 min = 3h
 BATCH_SIZE = 256
 MAX_EPOCHS = 100
 PATIENCE   = 8
@@ -40,7 +40,7 @@ torch.manual_seed(SEED)
 
 print("=" * 60)
 print("Aware-Net — LSTM Forecaster (dati Sogei)")
-print(f"Finestra input: {W} step ({W*5//60}h) | Orizzonte: {H} step ({H*5}min)")
+print(f"Finestra input: {W} step ({W*15//60}h) | Orizzonte: {H} step ({H*15}min)")
 print("=" * 60)
 
 # ── 1. Caricamento e preprocessing ────────────────────────────────────
