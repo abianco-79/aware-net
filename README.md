@@ -27,9 +27,30 @@ Prototipo di framework SDN + Machine Learning per la gestione proattiva della re
 
 Dati grezzi (`data/raw/`) e modelli (`ml/lstm.pt`, `ml/lstm_scaler.pkl`) non sono versionati (vedi `.gitignore`). Gli script Ryu usano percorsi fissi `~/aware_net/...`: il repo va clonato in `~/aware_net`.
 
-## Requisiti
+## Requisiti e ambiente
 
-Ubuntu 24.04 (WSL2), Mininet, Open vSwitch, Ryu, iperf3, Python 3 con numpy, scipy, matplotlib (e torch per la parte LSTM).
+Testato su Ubuntu 24.04 (WSL2), Python 3.12, Mininet 2.3.0, Open vSwitch 3.3.4, iperf3 3.16, Ryu 4.34 (da GitHub), eventlet 0.41.0.
+
+Pacchetti di sistema (Mininet e Open vSwitch vengono da apt, non dal venv):
+
+    sudo apt install mininet openvswitch-switch iperf3 python3-venv git
+
+Ambiente virtuale Python (su Ubuntu 24.04 `pip install` fuori da un venv è bloccato). Ryu da PyPI non funziona su Python 3.12 con eventlet recente: si installa dal repository GitHub con un setuptools più vecchio, poi si aggiorna eventlet:
+
+    python3 -m venv ~/mininet_env
+    source ~/mininet_env/bin/activate
+    pip install setuptools==67.8.0 wheel
+    git clone https://github.com/faucetsdn/ryu.git ~/ryu
+    git -C ~/ryu checkout d6cda4f4
+    pip install --no-build-isolation ~/ryu
+    pip install -U eventlet==0.41.0 dnspython
+    pip install numpy scipy matplotlib requests
+    # solo per la parte ML:
+    pip install torch scikit-learn xgboost pandas joblib
+
+Dopo l'ultimo `pip install` di eventlet, pip avvisa che ryu richiede `eventlet==0.31.1`: l'avviso è atteso (quella versione non funziona su Python 3.12).
+
+`ryu-manager` esiste solo nel venv: va attivato (`source ~/mininet_env/bin/activate`) in ogni terminale che lancia Ryu, gli script di `experiments/` o quelli di `ml/`. La topologia si avvia invece con `sudo python3 topology/ade_topology.py` (Python di sistema, che contiene il modulo `mininet` installato con apt).
 
 ## Topologia
 
@@ -40,7 +61,7 @@ Ubuntu 24.04 (WSL2), Mininet, Open vSwitch, Ryu, iperf3, Python 3 con numpy, sci
 
 ## Avvio
 
-Terminale 1 (controller):
+Terminale 1 (controller, con `source ~/mininet_env/bin/activate`):
 
     ryu-manager ryu.app.simple_switch_13
 
@@ -56,7 +77,7 @@ Per usare monitor o enforcer al posto di quello generico:
 
 ## Esperimento Scenario 2
 
-Con Ryu e la topologia attivi:
+Con Ryu e la topologia attivi (terzo terminale, venv attivo):
 
     cd experiments
     python3 run_experiment.py check
