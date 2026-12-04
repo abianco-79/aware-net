@@ -1,7 +1,7 @@
 """
 Aware-Net — Resource Forecaster
 ================================
-Loop di inferenza LSTM che legge le metriche di rete ogni 5 minuti
+Loop di inferenza LSTM che legge le metriche di rete ogni 30 secondi
 e manda azioni proattive al controller Ryu via REST API.
 """
 
@@ -22,7 +22,7 @@ MODEL_PATH    = os.path.expanduser('~/aware_net/ml/lstm.pt')
 SCALER_PATH   = os.path.expanduser('~/aware_net/ml/lstm_scaler.pkl')
 RYU_API       = 'http://localhost:8080/aware'
 POLL_INTERVAL = 30        # secondi tra un'inferenza e la successiva
-W             = 12        # finestra input LSTM (12 × 5s = 60s)
+W             = 12        # finestra input LSTM (12 righe, circa 10 s con 6 switch)
 SOGLIA_QOS    = 0.80      # se bw_util prevista > 80% → attiva QoS
 LOG_PATH      = os.path.expanduser('~/aware_net/results/forecaster_log.csv')
 

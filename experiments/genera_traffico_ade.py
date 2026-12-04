@@ -2,7 +2,7 @@
 Aware-Net — Generatore traffico sintetico calibrato Sogei
 ==========================================================
 Genera dati di traffico sintetico con pattern fiscali realistici
-calibrati sui dati Sogei Report Integrato 2023.
+calibrati sui dati «I numeri di Sogei» (gennaio 2025).
 Output: CSV compatibile con train_lstm.py
 """
 
@@ -11,11 +11,11 @@ import pandas as pd
 import os
 from datetime import datetime, timedelta
 
-# ── Dati Sogei (Report Integrato 2023) ───────────────────────────────
+# ── Dati Sogei (I numeri di Sogei, gennaio 2025) ───────────────────────────────
 DICHIARAZIONI_ANNO     = 47_500_000
 GIORNI_LAVORATIVI      = 252
 dichiarazioni_media_g  = DICHIARAZIONI_ANNO / GIORNI_LAVORATIVI
-dichiarazioni_picco_g  = (DICHIARAZIONI_ANNO * 0.25) / 5
+dichiarazioni_picco_g  = (DICHIARAZIONI_ANNO * 0.25) / 5  # ipotesi: 25% delle dichiarazioni in 5 giorni (non dato Sogei)
 FATTORE_PICCO          = dichiarazioni_picco_g / dichiarazioni_media_g  # 12.6x
 
 OUTPUT_PATH = os.path.expanduser(
@@ -69,7 +69,7 @@ def tipo_giornata(data):
             return 'pre_scadenza_3g'
     return 'normale'
 
-print("Generazione traffico sintetico calibrato Sogei 2023...")
+print("Generazione traffico sintetico calibrato Sogei...")
 print(f"Fattore picco: {FATTORE_PICCO:.1f}x")
 
 records = []

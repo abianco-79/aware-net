@@ -2,7 +2,7 @@
 Aware-Net — Traffic Forecasting LSTM (dati sintetici Sogei)
 ============================================================
 Variante del forecaster LSTM addestrata su dati sintetici
-calibrati sui volumi Sogei Report Integrato 2023.
+calibrati sui volumi «I numeri di Sogei» (gennaio 2025).
 Produce pattern stagionali fiscali realistici (picchi 12.6x).
 """
 

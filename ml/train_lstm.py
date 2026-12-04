@@ -12,8 +12,8 @@ DATA_PATH   = os.path.expanduser('~/aware_net/data/raw/metriche_rete.csv')
 OUTPUT_DIR  = os.path.expanduser('~/aware_net/results/')
 MODEL_PATH  = os.path.expanduser('~/aware_net/ml/lstm.pt')
 
-W  = 12   # finestra input: 12 campioni × 5s = 60 secondi
-H  = 12   # orizzonte previsione: 60 secondi avanti
+W  = 12   # finestra input: 12 righe (una per risposta di switch)
+H  = 12   # orizzonte previsione: 12 righe avanti
 
 # ── Caricamento e preprocessing ──────────────────────────────────────
 df = pd.read_csv(DATA_PATH, parse_dates=['timestamp'])
