@@ -1,139 +1,93 @@
 # Aware-Net
 
-Framework di Intent-Based Networking con controllo predittivo basato su Machine Learning
-per la Data Governance del Virtual Data Center dell'Agenzia delle Entrate.
+Prototipo di framework SDN + Machine Learning per la gestione proattiva della rete di un data center (tesi di Master, Università di Roma Tor Vergata). Topologia emulata con Mininet, controller Ryu (OpenFlow 1.3).
 
-## Tesi
-Master di II Livello in Data Science per il Processo Decisionale Pubblico
-Universita degli Studi di Roma "Tor Vergata" - A.A. 2024/2025
+## Stato del progetto
 
-## Struttura del progetto
+| Componente | Stato |
+|---|---|
+| Topologia Mininet (16 host, 6 switch) | funzionante |
+| Esperimento Scenario 2 (congestione + limitazione banda sorgente) | validato, 10 run per configurazione |
+| Monitor Ryu (`aware_monitor.py`) e enforcer REST (`aware_enforcer.py`) | implementati |
+| Classificatori XGBoost/RF su CIC-IDS-2017 | valutati solo offline, non integrati nel controller |
+| LSTM Sogei (dati sintetici) | addestrato offline |
+| LSTM Mininet + forecaster | prototipo, mai eseguito end-to-end |
 
-    aware_net/
-    ├── topology/
-    │   └── ade_topology.py              # Topologia Mininet VDC AdE (3 livelli, 16 host)
-    ├── ryu_apps/
-    │   ├── aware_monitor.py             # Raccolta statistiche OpenFlow ogni 5s
-    │   └── aware_enforcer.py            # API REST QoS enforcement + audit trail
-    ├── ml/
-    │   ├── train_classifier.py          # FINALE: XGBoost + RF su CIC-IDS-2017
-    │   ├── train_lstm_sogei.py          # FINALE: LSTM forecasting su dati Sogei
-    │   └── resource_forecaster.py       # Loop inferenza LSTM → Ryu ogni 30s
-    ├── experiments/
-    │   ├── run_baseline.py              # 10 run baseline senza ML
-    │   ├── run_awarenet.py              # 10 run con differenziazione flussi tc netem
-    │   ├── evaluate.py                  # Confronto statistico + grafici Cap. 6.2
-    │   ├── genera_traffico.py           # Generatore traffico Mininet
-    │   ├── genera_traffico_ade.py       # Generatore sintetico calibrato Sogei 2023
-    │   └── scala_volumi_ade.py          # Scaling volumi su dati Sogei 2023
-    ├── methodology/                     # Percorso metodologico (documentazione)
-    │   ├── exp_A_unsw_completo/         # UNSW-NB15 completo: Ensemble F1=0.909
-    │   ├── exp_B_unsw_no_generic/       # UNSW-NB15 senza Generic: F1=0.717
-    │   ├── exp_C_cic_ids2017/           # CIC-IDS-2017 non supervisionato: F1=0.621
-    │   ├── train_autoencoder.py         # Autoencoder non supervisionato (superato)
-    │   └── train_lstm.py                # LSTM su dati Mininet (NRMSE 29-36%, superato)
-    └── results/
-        ├── baseline/                    # JSON risultati baseline (10 run)
-        ├── awarenet/                    # JSON risultati Aware-Net (10 run)
-        └── confronto_baseline_awarenet.png
+## Struttura
 
-## Dataset
-- Anomaly Detection (finale): CIC-IDS-2017 (Sharafaldin et al., 2018)
-  https://www.kaggle.com/datasets/sweety18/cicids2017-full-dataset
-- Anomaly Detection (confronto metodologico): UNSW-NB15 (Moustafa & Slay, 2015)
-  https://research.unsw.edu.au/projects/unsw-nb15-dataset
-- Traffic Forecasting: dati sintetici calibrati su Sogei Report Integrato 2023
-- Dati SDN: metriche OpenFlow raccolte da Mininet tramite aware_monitor.py
+    topology/ade_topology.py     Topologia Mininet
+    ryu_apps/                    aware_monitor.py (raccolta metriche), aware_enforcer.py (REST su 8080)
+    experiments/
+        run_experiment.py        Scenario 2: check | baseline | awarenet
+        evaluate.py              Statistiche e boxplot dai risultati
+        genera_traffico*.py, scala_volumi_ade.py   Generazione traffico
+    ml/                          Addestramento (classificatore, LSTM, autoencoder) e resource_forecaster.py
+    methodology/                 Esperimenti A/B/C sui classificatori e relativi README
+    results/                     Output degli esperimenti
+
+Dati grezzi (`data/raw/`) e modelli (`ml/lstm.pt`, `ml/lstm_scaler.pkl`) non sono versionati (vedi `.gitignore`). Gli script Ryu usano percorsi fissi `~/aware_net/...`: il repo va clonato in `~/aware_net`.
 
 ## Requisiti
 
-    pip install torch scikit-learn xgboost pandas numpy matplotlib seaborn joblib requests
+Ubuntu 22.04 (WSL2), Mininet, Open vSwitch, Ryu, iperf3, Python 3 con numpy, scipy, matplotlib (e torch per la parte LSTM).
 
-    Mininet 2.3.1
-    Ryu SDN Framework
-    Python 3.12
-    Ubuntu 22.04 (WSL2 su Windows 11)
+## Topologia
 
-## Esecuzione
+- Core: s1 e s2 (s2 collegato solo a s1, 10 Gbps)
+- Aggregazione: s3 Controllo Fiscale, s4 Servizi Cittadino, s5 Sistemi Interni, s6 DMZ, tutti collegati a s1 a 1 Gbps
+- 16 host (4 per switch di aggregazione), link host a 100 Mbps
+- `db_fiscale` (10.0.1.1, su s3) limitato a 30 Mbps: collo di bottiglia intenzionale
 
-### 1. Topologia Mininet
+## Avvio
 
-    # Terminale 1
-    ryu-manager ryu.app.simple_switch_13 ~/aware_net/ryu_apps/aware_monitor.py
+Terminale 1 (controller):
 
-    # Terminale 2 (solo dopo che Ryu e avviato)
+    ryu-manager ryu.app.simple_switch_13
+
+Terminale 2 (dalla radice del repo):
+
     sudo python3 topology/ade_topology.py
-
     mininet> pingall
 
-### 2. Raccolta dati traffico (per training LSTM)
+Per usare monitor o enforcer al posto di quello generico:
 
-    mininet> py exec(open('/home/USERNAME/aware_net/experiments/genera_traffico.py').read())
-    mininet> py traffico_normale(net, 7200)
-    mininet> py traffico_picco_scadenza(net, 3600)
-
-### 3. Anomaly Detection supervisionato (modello finale)
-
-    # Scarica CIC-IDS-2017 in data/raw/cic_ids2017/ poi:
-    python3 ml/train_classifier.py cic
-
-### 4. Traffic Forecasting LSTM
-
-    python3 ml/train_lstm_sogei.py
-
-### 5. Esperimenti SDN — Baseline vs Aware-Net
-
-    # Ryu con enforcer
+    ryu-manager ryu.app.simple_switch_13 ~/aware_net/ryu_apps/aware_monitor.py
     ryu-manager ryu.app.simple_switch_13 ~/aware_net/ryu_apps/aware_enforcer.py
 
-    # Topologia
-    sudo python3 topology/ade_topology.py
+## Esperimento Scenario 2
 
-    # Esperimenti
-    python3 experiments/run_baseline.py
-    python3 experiments/run_awarenet.py
-    python3 experiments/evaluate.py
+Con Ryu e la topologia attivi:
 
-## Risultati finali
+    cd experiments
+    python3 run_experiment.py check
+    python3 run_experiment.py baseline 10 20
+    python3 run_experiment.py awarenet 10 20
+    python3 evaluate.py
 
-### Esperimenti SDN — Scenario S2 (Picco Fiscale, 10 run)
+Un flood UDP da 80 Mbps (`api_gw`) satura il collegamento da 30 Mbps verso `db_fiscale`; si misura il ping da `app_730`. Nella configurazione awarenet la mitigazione limita la banda dell'host sorgente (tc, non OpenFlow). Non cancellare i qdisc su `s3-eth2`: il collo di bottiglia si ripristina solo riavviando la topologia. Una run è valida solo se collo di bottiglia, flood e (per awarenet) limite risultano applicati.
 
-| Configurazione | Latenza app_730 | PLR app_730  | p-value  |
-|----------------|-----------------|--------------|----------|
-| Baseline       | 398.2ms (±0.6)  | 28.0% (±6.0) | —        |
-| Aware-Net      | 1.2ms (±0.09)   | 0.0% (±0.0)  | <0.001   |
-| Miglioramento  | -99.7%          | -100%        | ***      |
+## Risultati (N=10 run valide per configurazione)
 
-api_gw (degradato intenzionalmente): latenza 201.7ms, PLR 27.5%
+Mediana [Q1–Q3]:
 
-### Anomaly Detection — CIC-IDS-2017
+| Metrica | Baseline | Aware-Net |
+|---|---|---|
+| Latenza ping (ms) | 507.4 [416.5–606.3] | 2.27 [2.23–2.30] |
+| Packet loss (%) | 76.7 [61.7–79.2] | 0 |
+| Throughput flood ricevuto (Mbps) | 28.6 [26.3–29.0] | 13.85 [13.80–13.90] |
 
-| Modello          | Precision | Recall | F1    | AUC   |
-|------------------|-----------|--------|-------|-------|
-| Random Forest    | 0.996     | 0.998  | 0.997 | —     |
-| XGBoost (finale) | 0.996     | 1.000  | 0.998 | 1.000 |
+Mann-Whitney p < 0.001 su tutte le metriche. La latenza di baseline (~400–800 ms) dipende dalla profondità della coda del link shapato; la variabilità tra run è alta.
 
-Confronto approcci metodologici:
+## Addestramento
 
-| Approccio             | Dataset               | F1    |
-|-----------------------|-----------------------|-------|
-| Ensemble non sup.     | UNSW-NB15 completo    | 0.909 |
-| Ensemble non sup.     | UNSW-NB15 no Generic  | 0.717 |
-| Ensemble non sup.     | CIC-IDS-2017          | 0.621 |
-| XGBoost supervisionato| CIC-IDS-2017          | 0.998 |
+    python3 ml/train_lstm.py     # produce ml/lstm.pt e ml/lstm_scaler.pkl
+    python3 ml/train_classifier.py
 
-### Traffic Forecasting LSTM
+Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 8080) e `lstm.pt`; non è stato validato end-to-end.
 
-| Dataset               | NRMSE  | Note                              |
-|-----------------------|--------|-----------------------------------|
-| Mininet reale (iperf3)| 29-36% | Struttura temporale insufficiente |
-| Sogei sintetico       | 2.60%  | Pattern fiscali calibrati         |
+## Limiti noti
 
-## Riferimenti
-- Sharafaldin, I. et al. (2018). CIC-IDS-2017. ICISSP 2018.
-- Moustafa, N., & Slay, J. (2015). UNSW-NB15. MilCIS 2015, IEEE.
-- Sogei S.p.A. (2023). Report Integrato 2023.
-- McKeown, N. et al. (2008). OpenFlow. ACM SIGCOMM, 38(2), 69-74.
-- Chen, T., & Guestrin, C. (2016). XGBoost. KDD 2016.
-- Hochreiter, S., & Schmidhuber, J. (1997). LSTM. Neural Computation.
-- Liu, F. T. et al. (2008). Isolation Forest. ICDM 2008.
+- Il classificatore non è integrato: le feature CICFlowMeter non corrispondono ai contatori OpenFlow.
+- La regola QoS dell'enforcer ha match generico e non differenzia i flussi.
+- LSTM Mininet: NRMSE 29–36%, causa non isolata.
+- Un solo scenario di congestione validato; risultati ottenuti in emulazione.
