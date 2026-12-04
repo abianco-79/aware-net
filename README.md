@@ -1,6 +1,8 @@
 # Aware-Net
 
-Prototipo di framework SDN + Machine Learning per la gestione proattiva della rete di un data center (tesi di Master, Università di Roma Tor Vergata). Topologia emulata con Mininet, controller Ryu (OpenFlow 1.3).
+Prototipo di framework SDN + Machine Learning per la gestione della rete di un data center (tesi di Master, Università di Roma Tor Vergata). Topologia emulata con Mininet, controller Ryu (OpenFlow 1.3).
+
+La versione che corrisponde ai risultati della tesi è il tag `v1.0-tesi`.
 
 ## Stato del progetto
 
@@ -10,8 +12,8 @@ Prototipo di framework SDN + Machine Learning per la gestione proattiva della re
 | Esperimento Scenario 2 (congestione + limitazione banda sorgente) | validato, 10 run per configurazione |
 | Monitor Ryu (`aware_monitor.py`) e enforcer REST (`aware_enforcer.py`) | implementati |
 | Classificatori XGBoost/RF su CIC-IDS-2017 | valutati solo offline, non integrati nel controller |
-| LSTM Sogei (dati sintetici) | addestrato offline |
-| LSTM Mininet + forecaster | prototipo, mai eseguito end-to-end |
+| LSTM Sogei (dati sintetici) | addestrato offline, NRMSE 2,60% |
+| LSTM Mininet + forecaster | prototipo, mai eseguito end-to-end; NRMSE 29,7% |
 
 ## Struttura
 
@@ -23,9 +25,9 @@ Prototipo di framework SDN + Machine Learning per la gestione proattiva della re
         genera_traffico*.py, scala_volumi_ade.py   Generazione traffico
     ml/                          Addestramento (classificatore, LSTM, autoencoder) e resource_forecaster.py
     methodology/                 Esperimenti A/B/C sui classificatori e relativi README
-    results/                     Output degli esperimenti
+    results/                     Output degli esperimenti (risultati grezzi Scenario 2 in s2_*)
 
-Dati grezzi (`data/raw/`) e modelli (`ml/lstm.pt`, `ml/lstm_scaler.pkl`) non sono versionati (vedi `.gitignore`). Gli script Ryu usano percorsi fissi `~/aware_net/...`: il repo va clonato in `~/aware_net`.
+Dati grezzi (`data/raw/`) e modelli (`ml/*.pt`, `ml/*.pkl`) non sono versionati (vedi `.gitignore`). Gli script Ryu e di addestramento usano percorsi fissi `~/aware_net/...`: il repo va clonato in `~/aware_net`.
 
 ## Requisiti e ambiente
 
@@ -99,10 +101,20 @@ Mediana [Q1–Q3]:
 
 Mann-Whitney p < 0.001 su tutte le metriche. La latenza di baseline (~400–800 ms) dipende dalla profondità della coda del link shapato; la variabilità tra run è alta.
 
-## Addestramento
+## Dati e addestramento
 
-    python3 ml/train_lstm.py     # produce ml/lstm.pt e ml/lstm_scaler.pkl
-    python3 ml/train_classifier.py
+Dati attesi in `data/raw/` (non versionati):
+
+- `cic_ids2017/combine.csv`: dataset pubblico CIC-IDS-2017, da scaricare a parte
+- `metriche_rete.csv`: scritto in append da `aware_monitor.py` mentre la topologia è attiva
+- `metriche_sintetiche_ade.csv`: generato da `experiments/genera_traffico_ade.py` (seed 42)
+
+Comandi (venv attivo, dalla radice del repo):
+
+    python3 experiments/genera_traffico_ade.py   # dati sintetici
+    python3 ml/train_lstm_sogei.py               # produce ml/lstm_sogei.pt (NRMSE 2,60%)
+    python3 ml/train_lstm.py                     # produce ml/lstm.pt e ml/lstm_scaler.pkl (NRMSE 29,7%)
+    python3 ml/train_classifier.py cic           # classificatori su CIC-IDS-2017 (senza argomento usa UNSW-NB15)
 
 Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 8080) e `lstm.pt`; non è stato validato end-to-end.
 
@@ -110,5 +122,6 @@ Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 808
 
 - Il classificatore non è integrato: le feature CICFlowMeter non corrispondono ai contatori OpenFlow.
 - La regola QoS dell'enforcer ha match generico e non differenzia i flussi.
-- LSTM Mininet: NRMSE 29–36%, causa non isolata.
+- LSTM Mininet: NRMSE 29,7%. Ipotesi sulla causa, non provata: `bw_util` è calcolata su contatori cumulativi con una riga per switch, quindi la serie riflette quale switch ha risposto più dell'andamento del traffico.
 - Un solo scenario di congestione validato; risultati ottenuti in emulazione.
+- La mitigazione dello Scenario 2 è applicata dallo script dell'esperimento, non decisa dal sistema.
