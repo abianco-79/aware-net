@@ -29,7 +29,7 @@ Dati grezzi (`data/raw/`) e modelli (`ml/lstm.pt`, `ml/lstm_scaler.pkl`) non son
 
 ## Requisiti
 
-Ubuntu 22.04 (WSL2), Mininet, Open vSwitch, Ryu, iperf3, Python 3 con numpy, scipy, matplotlib (e torch per la parte LSTM).
+Ubuntu 24.04 (WSL2), Mininet, Open vSwitch, Ryu, iperf3, Python 3 con numpy, scipy, matplotlib (e torch per la parte LSTM).
 
 ## Topologia
 
