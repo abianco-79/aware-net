@@ -1,0 +1,16 @@
+{
+  "run": 4,
+  "mode": "awarenet",
+  "durata_s": 20,
+  "limit": "10mbit",
+  "timestamp": "2026-12-04T11:16:10",
+  "bottleneck_ok": true,
+  "limit_applied": true,
+  "flood_ok": true,
+  "ping_replies": 30,
+  "ping_loss_pct": 0.0,
+  "ping_avg_ms": 2.225,
+  "flood_recv_mbps": 13.9,
+  "flood_loss_pct": 82.0,
+  "valid": true
+}

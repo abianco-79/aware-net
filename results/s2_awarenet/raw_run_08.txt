@@ -1,0 +1,67 @@
+### ping
+PING 10.0.1.1 (10.0.1.1) 56(84) bytes of data.
+64 bytes from 10.0.1.1: icmp_seq=1 ttl=64 time=2.51 ms
+64 bytes from 10.0.1.1: icmp_seq=2 ttl=64 time=2.39 ms
+64 bytes from 10.0.1.1: icmp_seq=3 ttl=64 time=2.21 ms
+64 bytes from 10.0.1.1: icmp_seq=4 ttl=64 time=2.17 ms
+64 bytes from 10.0.1.1: icmp_seq=5 ttl=64 time=2.11 ms
+64 bytes from 10.0.1.1: icmp_seq=6 ttl=64 time=2.14 ms
+64 bytes from 10.0.1.1: icmp_seq=7 ttl=64 time=2.30 ms
+64 bytes from 10.0.1.1: icmp_seq=8 ttl=64 time=2.13 ms
+64 bytes from 10.0.1.1: icmp_seq=9 ttl=64 time=2.24 ms
+64 bytes from 10.0.1.1: icmp_seq=10 ttl=64 time=2.20 ms
+64 bytes from 10.0.1.1: icmp_seq=11 ttl=64 time=2.45 ms
+64 bytes from 10.0.1.1: icmp_seq=12 ttl=64 time=2.36 ms
+64 bytes from 10.0.1.1: icmp_seq=13 ttl=64 time=2.10 ms
+64 bytes from 10.0.1.1: icmp_seq=14 ttl=64 time=2.25 ms
+64 bytes from 10.0.1.1: icmp_seq=15 ttl=64 time=2.22 ms
+64 bytes from 10.0.1.1: icmp_seq=16 ttl=64 time=2.18 ms
+64 bytes from 10.0.1.1: icmp_seq=17 ttl=64 time=2.11 ms
+64 bytes from 10.0.1.1: icmp_seq=18 ttl=64 time=2.39 ms
+64 bytes from 10.0.1.1: icmp_seq=19 ttl=64 time=2.38 ms
+64 bytes from 10.0.1.1: icmp_seq=20 ttl=64 time=2.15 ms
+64 bytes from 10.0.1.1: icmp_seq=21 ttl=64 time=2.18 ms
+64 bytes from 10.0.1.1: icmp_seq=22 ttl=64 time=2.27 ms
+64 bytes from 10.0.1.1: icmp_seq=23 ttl=64 time=2.14 ms
+64 bytes from 10.0.1.1: icmp_seq=24 ttl=64 time=2.07 ms
+64 bytes from 10.0.1.1: icmp_seq=25 ttl=64 time=2.27 ms
+64 bytes from 10.0.1.1: icmp_seq=26 ttl=64 time=2.28 ms
+64 bytes from 10.0.1.1: icmp_seq=27 ttl=64 time=2.14 ms
+64 bytes from 10.0.1.1: icmp_seq=28 ttl=64 time=2.28 ms
+64 bytes from 10.0.1.1: icmp_seq=29 ttl=64 time=2.30 ms
+64 bytes from 10.0.1.1: icmp_seq=30 ttl=64 time=2.12 ms
+
+--- 10.0.1.1 ping statistics ---
+30 packets transmitted, 30 received, 0% packet loss, time 5819ms
+rtt min/avg/max/mdev = 2.071/2.234/2.513/0.111 ms
+
+### iperf3 flood
+Connecting to host 10.0.1.1, port 5201
+[  7] local 10.0.4.1 port 53331 connected to 10.0.1.1 port 5201
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  7]   0.00-1.00   sec  9.53 MBytes  79.9 Mbits/sec  6901  
+[  7]   1.00-2.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   2.00-3.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   3.00-4.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   4.00-5.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   5.00-6.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   6.00-7.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   7.00-8.00   sec  9.54 MBytes  80.0 Mbits/sec  6907  
+[  7]   8.00-9.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   9.00-10.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  10.00-11.00  sec  9.54 MBytes  80.0 Mbits/sec  6905  
+[  7]  11.00-12.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  12.00-13.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  13.00-14.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
+[  7]  14.00-15.00  sec  9.54 MBytes  80.0 Mbits/sec  6905  
+[  7]  15.00-16.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
+[  7]  16.00-17.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  17.00-18.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  18.00-19.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  19.00-20.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  7]   0.00-20.00  sec   191 MBytes  80.0 Mbits/sec  0.000 ms  0/138116 (0%)  sender
+[  7]   0.00-21.20  sec  35.1 MBytes  13.9 Mbits/sec  0.303 ms  112667/138110 (82%)  receiver
+
+iperf Done.

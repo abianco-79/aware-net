@@ -1,0 +1,16 @@
+{
+  "run": 5,
+  "mode": "baseline",
+  "durata_s": 20,
+  "limit": null,
+  "timestamp": "2026-12-04T10:58:13",
+  "bottleneck_ok": true,
+  "limit_applied": true,
+  "flood_ok": true,
+  "ping_replies": 7,
+  "ping_loss_pct": 76.6667,
+  "ping_avg_ms": 497.548,
+  "flood_recv_mbps": 26.0,
+  "flood_loss_pct": 67.0,
+  "valid": true
+}

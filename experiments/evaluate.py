@@ -1,98 +1,100 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Aware-Net — Valutazione comparativa Baseline vs Aware-Net
-==========================================================
-Confronto: latenza e PLR baseline vs awarenet (app_730 prioritario)
+evaluate.py - confronto baseline vs Aware-Net (Scenario 2)
+Legge results/s2_baseline/run_*.json e results/s2_awarenet/run_*.json,
+usa solo le run con "valid": true.
+
+Uso:  python3 evaluate.py
+Dipendenze opzionali: scipy (test statistici), matplotlib (boxplot)
+    pip install scipy matplotlib
 """
-import json
 import glob
-import numpy as np
-import matplotlib.pyplot as plt
-from scipy import stats
+import json
 import os
+import statistics as st
 
-BASE_DIR   = os.path.expanduser('~/aware_net/results/baseline/')
-AWARE_DIR  = os.path.expanduser('~/aware_net/results/awarenet/')
-OUTPUT_DIR = os.path.expanduser('~/aware_net/results/')
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS = os.path.normpath(os.path.join(HERE, "..", "results"))
 
-def load_baseline(directory):
-    files = sorted(glob.glob(f"{directory}run_*.json"))
-    lat, plr = [], []
-    for f in files:
-        with open(f) as fp:
-            d = json.load(fp)
-        lat.append(d['latenza_ms'])
-        plr.append(d['plr_ping_pct'])
-    return np.array(lat), np.array(plr)
 
-def load_awarenet(directory):
-    files = sorted(glob.glob(f"{directory}run_*.json"))
-    lat_730, plr_730, lat_api, plr_api = [], [], [], []
-    for f in files:
-        with open(f) as fp:
-            d = json.load(fp)
-        lat_730.append(d['app_730_latenza'])
-        plr_730.append(d['app_730_plr'])
-        lat_api.append(d['api_gw_latenza'])
-        plr_api.append(d['api_gw_plr'])
-    return (np.array(lat_730), np.array(plr_730),
-            np.array(lat_api),  np.array(plr_api))
+def load(mode):
+    runs = []
+    for p in sorted(glob.glob(os.path.join(RESULTS, "s2_" + mode, "run_*.json"))):
+        with open(p) as f:
+            runs.append(json.load(f))
+    return runs
 
-print("=" * 65)
-print("Aware-Net — Confronto Baseline vs Aware-Net")
-print("=" * 65)
 
-lat_b, plr_b                         = load_baseline(BASE_DIR)
-lat_730, plr_730, lat_api, plr_api   = load_awarenet(AWARE_DIR)
+def col(runs, key):
+    return [r[key] for r in runs if r.get("valid") and r.get(key) is not None]
 
-_, p_lat = stats.ttest_ind(lat_b, lat_730)
-_, p_plr = stats.ttest_ind(plr_b, plr_730)
 
-print(f"\n{'Metrica':<30} {'Baseline':>12} {'AwareNet 730':>14} {'Migl.':>8} {'p-value':>10}")
-print("-" * 78)
+def ms(v):
+    if not v:
+        return "n/d"
+    return "%.2f +/- %.2f" % (st.mean(v), st.stdev(v) if len(v) > 1 else 0.0)
 
-for label, b, a, p in [
-    ("Latenza app_730 (ms)", lat_b, lat_730, p_lat),
-    ("PLR app_730 (%)",      plr_b, plr_730, p_plr),
-]:
-    migl = (b.mean() - a.mean()) / max(b.mean(), 0.001) * 100
-    sig  = "***" if p < 0.001 else ("**" if p < 0.01 else ("*" if p < 0.05 else "ns"))
-    print(f"  {label:<28} "
-          f"{b.mean():>8.1f}±{b.std():.1f} "
-          f"{a.mean():>8.1f}±{a.std():.1f} "
-          f"{migl:>+6.1f}% "
-          f"{p:>8.4f} {sig}")
 
-print(f"\n  api_gw degradato intenzionalmente:")
-print(f"  Latenza api_gw: {lat_api.mean():.1f}ms (±{lat_api.std():.1f})")
-print(f"  PLR api_gw:     {plr_api.mean():.1f}% (±{plr_api.std():.1f})")
+def med(v):
+    if len(v) < 2:
+        return "n/d"
+    q = st.quantiles(v, n=4, method="inclusive")
+    return "%.2f [%.2f-%.2f]" % (st.median(v), q[0], q[2])
 
-# Grafici
-fig, axes = plt.subplots(1, 2, figsize=(12, 5))
-fig.suptitle("Confronto Baseline vs Aware-Net — Scenario S2",
-             fontsize=13, fontweight='bold')
 
-x = np.arange(len(lat_b))
+def main():
+    base, awr = load("baseline"), load("awarenet")
+    if not base or not awr:
+        print("Mancano i risultati (results/s2_baseline e/o results/s2_awarenet).")
+        return
+    out = {}
+    print("%-28s %-20s %-20s" % ("", "baseline", "aware-net"))
+    print("%-28s %-20s %-20s" % ("run valide / totali",
+          "%d/%d" % (len([r for r in base if r.get("valid")]), len(base)),
+          "%d/%d" % (len([r for r in awr if r.get("valid")]), len(awr))))
+    metrics = [("ping_avg_ms", "latenza ping (ms)"),
+               ("ping_loss_pct", "perdita ping (%)"),
+               ("flood_recv_mbps", "flood ricevuto (Mbps)")]
+    try:
+        from scipy import stats
+    except ImportError:
+        stats = None
+        print("(scipy non installato: salto i test statistici)")
+    for key, label in metrics:
+        b, a = col(base, key), col(awr, key)
+        print("%-28s %-20s %-20s" % (label, ms(b), ms(a)))
+        print("%-28s %-20s %-20s" % ("  mediana [Q1-Q3]", med(b), med(a)))
+        out[key] = {"baseline": b, "awarenet": a}
+        if stats and len(b) > 1 and len(a) > 1:
+            t = stats.ttest_ind(b, a, equal_var=False)
+            try:
+                u = stats.mannwhitneyu(b, a, alternative="two-sided")
+                pu = u.pvalue
+            except ValueError:
+                pu = float("nan")
+            print("%-28s Welch p=%.3g   Mann-Whitney p=%.3g" % ("", t.pvalue, pu))
+            out[key]["welch_p"] = float(t.pvalue)
+            out[key]["mannwhitney_p"] = float(pu)
+    with open(os.path.join(RESULTS, "s2_summary.json"), "w") as f:
+        json.dump(out, f, indent=2)
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, axs = plt.subplots(1, 2, figsize=(8, 3.6))
+        for ax, (key, label) in zip(axs, metrics[:2]):
+            ax.boxplot([out[key]["baseline"], out[key]["awarenet"]])
+            ax.set_xticklabels(["baseline", "Aware-Net"])
+            ax.set_ylabel(label)
+            ax.grid(axis="y", alpha=0.3)
+        fig.tight_layout()
+        png = os.path.join(RESULTS, "s2_boxplot.png")
+        fig.savefig(png, dpi=200)
+        print("Grafico:", png)
+    except ImportError:
+        print("(matplotlib non installato: salto il grafico)")
 
-axes[0].plot(x, lat_b,   'o-', color='tomato',    label='Baseline',      lw=2, ms=6)
-axes[0].plot(x, lat_730, 's-', color='steelblue', label='AwareNet 730',  lw=2, ms=6)
-axes[0].plot(x, lat_api, '^-', color='orange',    label='AwareNet api_gw', lw=2, ms=6)
-axes[0].axhline(lat_b.mean(),   color='tomato',    ls='--', alpha=0.4)
-axes[0].axhline(lat_730.mean(), color='steelblue', ls='--', alpha=0.4)
-axes[0].set_title("Latenza E2E (ms)", fontweight='bold')
-axes[0].set_xlabel("Run #"); axes[0].set_ylabel("ms")
-axes[0].legend(); axes[0].grid(alpha=0.3)
 
-axes[1].plot(x, plr_b,   'o-', color='tomato',    label='Baseline',      lw=2, ms=6)
-axes[1].plot(x, plr_730, 's-', color='steelblue', label='AwareNet 730',  lw=2, ms=6)
-axes[1].plot(x, plr_api, '^-', color='orange',    label='AwareNet api_gw', lw=2, ms=6)
-axes[1].axhline(plr_b.mean(),   color='tomato',    ls='--', alpha=0.4)
-axes[1].axhline(plr_730.mean(), color='steelblue', ls='--', alpha=0.4)
-axes[1].set_title("PLR ping (%)", fontweight='bold')
-axes[1].set_xlabel("Run #"); axes[1].set_ylabel("%")
-axes[1].legend(); axes[1].grid(alpha=0.3)
-
-plt.tight_layout()
-out = f"{OUTPUT_DIR}confronto_baseline_awarenet.png"
-plt.savefig(out, dpi=150)
-print(f"\nGrafico salvato: {out}")
-print("\nDone.")
+if __name__ == "__main__":
+    main()
