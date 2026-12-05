@@ -1,52 +1,41 @@
 ### ping
 PING 10.0.1.1 (10.0.1.1) 56(84) bytes of data.
-64 bytes from 10.0.1.1: icmp_seq=1 ttl=64 time=896 ms
-64 bytes from 10.0.1.1: icmp_seq=2 ttl=64 time=815 ms
-64 bytes from 10.0.1.1: icmp_seq=3 ttl=64 time=773 ms
-64 bytes from 10.0.1.1: icmp_seq=4 ttl=64 time=772 ms
-64 bytes from 10.0.1.1: icmp_seq=5 ttl=64 time=795 ms
-64 bytes from 10.0.1.1: icmp_seq=8 ttl=64 time=867 ms
-64 bytes from 10.0.1.1: icmp_seq=9 ttl=64 time=833 ms
-64 bytes from 10.0.1.1: icmp_seq=16 ttl=64 time=713 ms
-64 bytes from 10.0.1.1: icmp_seq=17 ttl=64 time=783 ms
-64 bytes from 10.0.1.1: icmp_seq=20 ttl=64 time=927 ms
-64 bytes from 10.0.1.1: icmp_seq=21 ttl=64 time=885 ms
-64 bytes from 10.0.1.1: icmp_seq=22 ttl=64 time=879 ms
-64 bytes from 10.0.1.1: icmp_seq=23 ttl=64 time=849 ms
-64 bytes from 10.0.1.1: icmp_seq=24 ttl=64 time=811 ms
-64 bytes from 10.0.1.1: icmp_seq=30 ttl=64 time=784 ms
+64 bytes from 10.0.1.1: icmp_seq=2 ttl=64 time=399 ms
+64 bytes from 10.0.1.1: icmp_seq=12 ttl=64 time=399 ms
+64 bytes from 10.0.1.1: icmp_seq=13 ttl=64 time=399 ms
+64 bytes from 10.0.1.1: icmp_seq=26 ttl=64 time=399 ms
 
 --- 10.0.1.1 ping statistics ---
-30 packets transmitted, 15 received, 50% packet loss, time 5875ms
-rtt min/avg/max/mdev = 713.454/825.623/927.343/55.980 ms, pipe 5
+30 packets transmitted, 4 received, 86.6667% packet loss, time 5915ms
+rtt min/avg/max/mdev = 398.516/398.985/399.325/0.293 ms, pipe 2
 
 ### iperf3 flood
 Connecting to host 10.0.1.1, port 5201
-[  7] local 10.0.4.1 port 40846 connected to 10.0.1.1 port 5201
+[  7] local 10.0.4.1 port 59477 connected to 10.0.1.1 port 5201
 [ ID] Interval           Transfer     Bitrate         Total Datagrams
-[  7]   0.00-1.00   sec  9.37 MBytes  78.6 Mbits/sec  6783  
-[  7]   1.00-2.00   sec  9.69 MBytes  81.3 Mbits/sec  7017  
-[  7]   2.00-3.00   sec  9.54 MBytes  79.8 Mbits/sec  6907  
-[  7]   3.00-4.00   sec  9.55 MBytes  80.3 Mbits/sec  6913  
-[  7]   4.00-5.00   sec  9.54 MBytes  80.0 Mbits/sec  6905  
-[  7]   5.00-6.00   sec  9.54 MBytes  80.0 Mbits/sec  6907  
-[  7]   6.00-7.00   sec  9.49 MBytes  79.6 Mbits/sec  6871  
-[  7]   7.00-8.00   sec  9.58 MBytes  80.4 Mbits/sec  6941  
-[  7]   8.00-9.00   sec  9.48 MBytes  79.5 Mbits/sec  6865  
-[  7]   9.00-10.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
-[  7]  10.00-11.00  sec  9.60 MBytes  80.5 Mbits/sec  6950  
-[  7]  11.00-12.00  sec  9.49 MBytes  79.6 Mbits/sec  6875  
-[  7]  12.00-13.00  sec  9.58 MBytes  80.3 Mbits/sec  6936  
-[  7]  13.00-14.00  sec  9.42 MBytes  79.0 Mbits/sec  6823  
-[  7]  14.00-15.00  sec  9.65 MBytes  80.9 Mbits/sec  6987  
+[  7]   0.00-1.00   sec  9.53 MBytes  79.9 Mbits/sec  6901  
+[  7]   1.00-2.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   2.00-3.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   3.00-4.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   4.00-5.00   sec  9.54 MBytes  80.0 Mbits/sec  6907  
+[  7]   5.00-6.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   6.00-7.00   sec  9.54 MBytes  80.0 Mbits/sec  6905  
+[  7]   7.00-8.00   sec  9.54 MBytes  80.0 Mbits/sec  6907  
+[  7]   8.00-9.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   9.00-10.00  sec  9.54 MBytes  80.0 Mbits/sec  6905  
+[  7]  10.00-11.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  11.00-12.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
+[  7]  12.00-13.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  13.00-14.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  14.00-15.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
 [  7]  15.00-16.00  sec  9.54 MBytes  80.0 Mbits/sec  6905  
 [  7]  16.00-17.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
 [  7]  17.00-18.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
-[  7]  18.00-19.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
-[  7]  19.00-20.01  sec  9.51 MBytes  79.2 Mbits/sec  6886  
+[  7]  18.00-19.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  19.00-20.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
 - - - - - - - - - - - - - - - - - - - - - - - - -
 [ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
-[  7]   0.00-20.01  sec   191 MBytes  80.0 Mbits/sec  0.000 ms  0/138097 (0%)  sender
-[  7]   0.00-20.43  sec  46.5 MBytes  19.1 Mbits/sec  0.501 ms  104447/138097 (76%)  receiver
+[  7]   0.00-20.00  sec   191 MBytes  80.0 Mbits/sec  0.000 ms  0/138117 (0%)  sender
+[  7]   0.00-20.40  sec  70.9 MBytes  29.1 Mbits/sec  0.470 ms  86792/138117 (63%)  receiver
 
 iperf Done.

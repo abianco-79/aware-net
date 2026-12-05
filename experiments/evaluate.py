@@ -76,6 +76,17 @@ def main():
             print("%-28s Welch p=%.3g   Mann-Whitney p=%.3g" % ("", t.pvalue, pu))
             out[key]["welch_p"] = float(t.pvalue)
             out[key]["mannwhitney_p"] = float(pu)
+    # tempo di reazione del controller (solo awarenet, auto-rilevamento)
+    for key, label in (("detect_s", "decisione del controller (s)"),
+                       ("action_s", "regola inviata (s)"),
+                       ("visible_s", "meter visibile su s6 (s)")):
+        a = col(awr, key)
+        if a:
+            print("%-28s %-20s %-20s" % ("reazione: " + label, "-", med(a)))
+            out.setdefault("reazione", {})[key] = a
+    drops = col(awr, "meter_drop_packets")
+    if drops:
+        print("%-28s %-20s %-20s" % ("pacchetti scartati dal meter", "-", med(drops)))
     with open(os.path.join(RESULTS, "s2_summary.json"), "w") as f:
         json.dump(out, f, indent=2)
     try:

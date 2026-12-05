@@ -10,19 +10,23 @@ Uso:
     python3 run_experiment.py baseline [n_runs=10] [durata_s=20]
     python3 run_experiment.py awarenet [n_runs=10] [durata_s=20]
 
-Misura identica nei due bracci (stesso codice, stessi tempi):
+Misura identica nei due bracci (stesso codice, stessi tempi di misura):
   - flood UDP 80 Mbps da api_gw verso db_fiscale (collo di bottiglia: 30 Mbps su s3-eth2)
-  - dopo T_BEFORE_ACTION secondi: [solo awarenet] il controller Ryu installa su s6 (switch di
-    api_gw) un OpenFlow meter a LIMIT_KBPS con il flow che lo applica ai pacchetti con
-    ipv4_src = api_gw. La richiesta passa dall'API REST dell'enforcer (POST /aware/ratelimit).
-  - dopo altri T_AFTER_ACTION secondi: ping da app_730 verso db_fiscale (RTT e perdita)
+  - BASELINE: nessuna azione (auto-rilevamento del controller disattivato)
+  - AWARENET: auto-rilevamento ATTIVO nel controller Ryu (aware_enforcer.py). Lo script NON
+    decide e NON chiama /aware/ratelimit: il controller legge i contatori di porta, vede il
+    tx di s3:2 sopra l'80% di 30 Mbps, individua la sorgente di accesso con piu' traffico in
+    ingresso (api_gw) e installa su s6 un meter OpenFlow da 10 Mbps. Lo script misura il tempo
+    di reazione (inizio flood -> decisione -> regola installata) e verifica con ovs-ofctl
+    (sola lettura) che regola e meter siano presenti.
+  - ping da app_730 verso db_fiscale (RTT e perdita) a T_BEFORE_ACTION + T_AFTER_ACTION secondi
+    dall'inizio del flood (nel braccio awarenet: T_AFTER_ACTION dopo la comparsa del meter, se
+    piu' tardi); stessa finestra di misura nei due bracci.
 
-NOTA: nessun comando tc sull'host sorgente. Lo stato di rete cambia solo tramite
-l'API REST del controller; ovs-ofctl e' usato in sola lettura (dump-flows, meter-stats)
-per verificare che regola e meter siano installati e per contare i pacchetti scartati.
-A fine run la regola e il meter vengono rimossi (DELETE /aware/ratelimit).
-La DECISIONE di attivare la mitigazione e' scriptata (dopo T_BEFORE_ACTION secondi):
-non e' presa dal sistema.
+Prerequisiti per awarenet: Ryu avviato con ryu_apps/aware_enforcer.py PRIMA della topologia,
+e `pingall` eseguito in Mininet (il controller impara dai packet-in dove sono i host).
+Nessun comando tc sull'host sorgente; a fine run regola e meter sono rimossi e il detector
+viene riportato allo stato iniziale.
 """
 import json
 import os
@@ -43,10 +47,10 @@ API_SW = "s6"             # switch di accesso di api_gw (dpid 6)
 API_DPID = 6
 REST = "http://127.0.0.1:8080"
 FLOOD_RATE = "80M"
-LIMIT_KBPS = 10000        # meter OpenFlow installato dal controller (braccio awarenet)
-LIMIT = "%d kbit/s (OpenFlow meter su %s)" % (LIMIT_KBPS, API_SW)
-T_BEFORE_ACTION = 4       # secondi di flood prima dell'azione
-T_AFTER_ACTION = 2        # secondi di assestamento dopo l'azione (anche nel baseline)
+LIMIT = "10 Mbps (meter OpenFlow su %s, installato dal controller in auto-rilevamento)" % API_SW
+DETECT_TIMEOUT = 15       # secondi massimi di attesa del meter dopo l'inizio del flood
+T_BEFORE_ACTION = 4       # secondi di flood prima della finestra di misura
+T_AFTER_ACTION = 2        # secondi di assestamento (anche nel baseline)
 PING_COUNT = 30
 PING_INTERVAL = 0.2
 PAUSE_BETWEEN_RUNS = 4
@@ -137,13 +141,14 @@ def meter_drops():
     return int(m.group(1)) if m else None
 
 
-def apply_limit():
-    """Chiede al controller il rate-limit su api_gw e verifica che sia installato."""
-    code, _ = rest("POST", "/aware/ratelimit",
-                   {"src_ip": API_IP, "rate_kbps": LIMIT_KBPS, "dpid": API_DPID,
-                    "confidence": 1.0, "reason": "esperimento_S2"})
-    time.sleep(0.5)
-    return code == 200 and ratelimit_installed()
+def detector_state():
+    code, st_ = rest("GET", "/aware/detector")
+    return st_ if code == 200 else None
+
+
+def set_detector(enabled, reset=True):
+    code, _ = rest("POST", "/aware/autodetect", {"enabled": bool(enabled), "reset": bool(reset)})
+    return code == 200
 
 
 def clear_limit():
@@ -174,17 +179,23 @@ def parse_iperf_udp(txt):
 
 
 # ------------------------------------------------------------- preflight
-def preflight(pids, need_api_class):
+def preflight(pids, mode):
     checks = []
     ok, out = bottleneck_ok()
     checks.append(("collo di bottiglia %s a 30Mbit" % BOTTLENECK_IF, ok, out[:90]))
-    if need_api_class:       # braccio awarenet: serve l'API REST con s6 connesso
+    if mode != "baseline":   # awarenet / check: serve l'enforcer con l'auto-rilevamento
         code, st_ = rest("GET", "/aware/status")
         sw = (st_ or {}).get("switches", [])
-        checks.append(("enforcer REST (8080) con switch s6 connesso",
-                       code == 200 and API_DPID in sw, "http=%s switches=%s" % (code, sw)))
-        checks.append(("nessun rate-limit residuo su %s" % API_SW,
-                       clear_limit(), ""))
+        checks.append(("enforcer REST (8080) con s3 e s6 connessi",
+                       code == 200 and API_DPID in sw and 3 in sw, "http=%s switches=%s" % (code, sw)))
+        checks.append(("nessun rate-limit residuo su %s" % API_SW, clear_limit(), ""))
+        checks.append(("auto-rilevamento attivato e azzerato", set_detector(True, True), ""))
+        hosts = (detector_state() or {}).get("hosts", {})
+        checks.append(("controller conosce api_gw (s6) e db_fiscale (s3)",
+                       hosts.get(API_IP, [None])[0] == API_DPID and hosts.get(DB_IP, [None])[0] == 3,
+                       "host noti: %s  (se vuoto: pingall in Mininet dopo aver avviato Ryu)" % hosts))
+    else:                    # baseline: nessuna azione, detector spento (se l'enforcer c'e')
+        set_detector(False, True)
     rc, out = ns(pids["730"], ["ping", "-c", "3", "-W", "2", DB_IP], timeout=20)
     replies, loss, avg = parse_ping(out)
     checks.append(("ping app_730 -> db_fiscale (Ryu connesso)",
@@ -203,37 +214,57 @@ def print_checks(checks):
 # ------------------------------------------------------------------ run
 def one_run(mode, i, pids, durata):
     rec = {"run": i, "mode": mode, "durata_s": durata, "limit": None,
+           "detector": "on" if mode == "awarenet" else "off",
            "timestamp": datetime.now().isoformat(timespec="seconds")}
     b0, _ = bottleneck_ok()
     kill_iperf(pids)
     time.sleep(1)
     srv = ns_popen(pids["db"], ["iperf3", "-s", "-1"], capture=False)
     time.sleep(1)
+    t0 = time.time()                                   # inizio del flood
     flood = ns_popen(pids["api"], ["iperf3", "-c", DB_IP, "-u", "-b", FLOOD_RATE,
                                    "-t", str(durata)])
     ping_txt, flood_txt, limit_ok = "", "", True
     try:
-        time.sleep(T_BEFORE_ACTION)
+        start_ping = T_BEFORE_ACTION + T_AFTER_ACTION  # secondi dall'inizio del flood
         if mode == "awarenet":
-            limit_ok = apply_limit()
+            # nessuna azione dello script: si aspetta che il CONTROLLER installi il meter
+            t_vis = None
+            while time.time() - t0 < DETECT_TIMEOUT:
+                if ratelimit_installed():
+                    t_vis = time.time()
+                    break
+                time.sleep(0.05)
+            ev = [e for e in ((detector_state() or {}).get("events") or [])
+                  if e.get("kind") == "detect" and e.get("t_detect") and e["t_detect"] >= t0]
             rec["limit"] = LIMIT
-        time.sleep(T_AFTER_ACTION)
+            rec["detected_ip"] = ev[0]["ip"] if ev else None
+            rec["detect_s"] = round(ev[0]["t_detect"] - t0, 3) if ev else None   # decisione
+            rec["action_s"] = round(ev[0]["t_action"] - t0, 3) if ev else None   # flow mod inviato
+            rec["visible_s"] = round(t_vis - t0, 3) if t_vis else None            # visto da ovs-ofctl
+            rec["tx_at_detection_mbps"] = round(ev[0]["tx_bps"] / 1e6, 2) if ev else None
+            rec["src_rx_at_detection_mbps"] = round(ev[0]["src_rx_bps"] / 1e6, 2) if ev else None
+            limit_ok = bool(t_vis) and rec["detected_ip"] == API_IP
+            if t_vis:
+                start_ping = max(start_ping, (t_vis - t0) + T_AFTER_ACTION)
+        time.sleep(max(0.0, t0 + start_ping - time.time()))
         rc, ping_txt = ns(pids["730"],
                           ["ping", "-c", str(PING_COUNT), "-i", str(PING_INTERVAL),
                            "-W", "2", DB_IP], timeout=90)
+        if mode == "awarenet":
+            rec["meter_drop_packets"] = meter_drops()   # a flood ancora in corso, prima di rimuovere il meter
         try:
             flood_txt, _ = flood.communicate(timeout=durata + 25)
         except subprocess.TimeoutExpired:
             flood.kill()
             flood_txt = flood.communicate()[0] or ""
-        if mode == "awarenet":
-            rec["meter_drop_packets"] = meter_drops()   # prima di rimuovere il meter
     finally:
         if mode == "awarenet":
             if not clear_limit():
                 die("Impossibile rimuovere il rate-limit da %s: "
                     "controlla con 'sudo ovs-ofctl -O OpenFlow13 dump-flows %s'."
                     % (API_SW, API_SW))
+            set_detector(True, True)                    # stato iniziale per la run successiva
         srv.kill()
         kill_iperf(pids)
     b1, _ = bottleneck_ok()
@@ -275,8 +306,9 @@ def main():
 
     pids = get_pids()
     print("Preflight:")
-    allok = print_checks(preflight(pids, need_api_class=(mode != "baseline")))
+    allok = print_checks(preflight(pids, mode))
     if mode == "check":
+        set_detector(False, True)
         sys.exit(0 if allok else 1)
     if not allok:
         die("Preflight fallito: non lancio gli esperimenti.")
@@ -297,10 +329,15 @@ def main():
             json.dump(rec, f, indent=2)
         with open(os.path.join(outdir, "raw_run_%02d.txt" % i), "w") as f:
             f.write("### ping\n" + ping_txt + "\n### iperf3 flood\n" + flood_txt)
-        print("run %02d  %s  ping=%s ms  perdita=%s%%  flood_rx=%s Mbps" % (
+        print("run %02d  %s  ping=%s ms  perdita=%s%%  flood_rx=%s Mbps%s" % (
             i, "VALIDA " if rec["valid"] else "NON VALIDA",
             rec["ping_avg_ms"], rec["ping_loss_pct"],
-            None if rec["flood_recv_mbps"] is None else round(rec["flood_recv_mbps"], 1)))
+            None if rec["flood_recv_mbps"] is None else round(rec["flood_recv_mbps"], 1),
+            ("  reazione: decisione %.2fs, regola inviata %.2fs, visibile %.2fs  (sorgente %s)" % (
+                rec["detect_s"], rec["action_s"], rec["visible_s"], rec["detected_ip"]))
+            if mode == "awarenet" and rec.get("detect_s") is not None and rec.get("visible_s") is not None
+            else ("  NESSUN meter entro %ds (sorgente rilevata: %s)" % (DETECT_TIMEOUT, rec.get("detected_ip"))
+                  if mode == "awarenet" else "")))
         time.sleep(PAUSE_BETWEEN_RUNS)
 
     valid = [r for r in recs if r["valid"]]
@@ -317,11 +354,20 @@ def main():
                "ping_avg_ms_mean": lat[0], "ping_avg_ms_std": lat[1],
                "ping_loss_pct_mean": los[0], "ping_loss_pct_std": los[1],
                "timestamp": datetime.now().isoformat(timespec="seconds")}
+    if mode == "awarenet":
+        for k in ("detect_s", "action_s", "visible_s"):
+            v = [r[k] for r in valid if r.get(k) is not None]
+            summary[k + "_median"] = st.median(v) if v else None
+            summary[k + "_max"] = max(v) if v else None
+        set_detector(False, True)                      # a fine esperimento il detector torna spento
     with open(os.path.join(outdir, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2)
     print("\nRun valide: %d/%d" % (len(valid), n_runs))
     print("Latenza ping : " + fmt(lat[0], lat[1], " ms"))
     print("Perdita ping : " + fmt(los[0], los[1], " %"))
+    if mode == "awarenet" and valid:
+        print("Tempo di reazione (s dall'inizio del flood): decisione mediana %s, regola inviata mediana %s, meter visibile mediana %s"
+              % (summary.get("detect_s_median"), summary.get("action_s_median"), summary.get("visible_s_median")))
     if len(valid) < n_runs:
         print("ATTENZIONE: ci sono run NON valide, guarda raw_run_*.txt in", outdir)
 

@@ -1,27 +1,30 @@
 ### ping
 PING 10.0.1.1 (10.0.1.1) 56(84) bytes of data.
-64 bytes from 10.0.1.1: icmp_seq=24 ttl=64 time=864 ms
-64 bytes from 10.0.1.1: icmp_seq=27 ttl=64 time=400 ms
+64 bytes from 10.0.1.1: icmp_seq=6 ttl=64 time=401 ms
+64 bytes from 10.0.1.1: icmp_seq=10 ttl=64 time=399 ms
+64 bytes from 10.0.1.1: icmp_seq=17 ttl=64 time=399 ms
+64 bytes from 10.0.1.1: icmp_seq=20 ttl=64 time=399 ms
+64 bytes from 10.0.1.1: icmp_seq=28 ttl=64 time=399 ms
 
 --- 10.0.1.1 ping statistics ---
-30 packets transmitted, 2 received, 93.3333% packet loss, time 5917ms
-rtt min/avg/max/mdev = 399.601/631.860/864.119/232.259 ms, pipe 5
+30 packets transmitted, 5 received, 83.3333% packet loss, time 5914ms
+rtt min/avg/max/mdev = 398.528/399.351/400.865/0.803 ms, pipe 2
 
 ### iperf3 flood
 Connecting to host 10.0.1.1, port 5201
-[  7] local 10.0.4.1 port 50170 connected to 10.0.1.1 port 5201
+[  7] local 10.0.4.1 port 58824 connected to 10.0.1.1 port 5201
 [ ID] Interval           Transfer     Bitrate         Total Datagrams
 [  7]   0.00-1.00   sec  9.53 MBytes  79.9 Mbits/sec  6901  
-[  7]   1.00-2.00   sec  9.54 MBytes  80.0 Mbits/sec  6905  
-[  7]   2.00-3.00   sec  9.54 MBytes  80.0 Mbits/sec  6908  
-[  7]   3.00-4.00   sec  9.54 MBytes  80.0 Mbits/sec  6905  
+[  7]   1.00-2.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   2.00-3.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   3.00-4.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
 [  7]   4.00-5.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
-[  7]   5.00-6.00   sec  9.54 MBytes  80.0 Mbits/sec  6907  
-[  7]   6.00-7.00   sec  9.54 MBytes  80.0 Mbits/sec  6905  
+[  7]   5.00-6.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   6.00-7.00   sec  9.54 MBytes  80.0 Mbits/sec  6906  
 [  7]   7.00-8.00   sec  9.54 MBytes  80.0 Mbits/sec  6907  
 [  7]   8.00-9.00   sec  9.54 MBytes  80.0 Mbits/sec  6905  
-[  7]   9.00-10.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
-[  7]  10.00-11.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]   9.00-10.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  10.00-11.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
 [  7]  11.00-12.00  sec  9.54 MBytes  80.0 Mbits/sec  6905  
 [  7]  12.00-13.00  sec  9.54 MBytes  80.0 Mbits/sec  6907  
 [  7]  13.00-14.00  sec  9.54 MBytes  80.0 Mbits/sec  6905  
@@ -30,10 +33,10 @@ Connecting to host 10.0.1.1, port 5201
 [  7]  16.00-17.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
 [  7]  17.00-18.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
 [  7]  18.00-19.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
-[  7]  19.00-20.00  sec  9.54 MBytes  80.0 Mbits/sec  6906  
+[  7]  19.00-20.00  sec  9.54 MBytes  79.9 Mbits/sec  6906  
 - - - - - - - - - - - - - - - - - - - - - - - - -
 [ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
 [  7]   0.00-20.00  sec   191 MBytes  80.0 Mbits/sec  0.000 ms  0/138116 (0%)  sender
-[  7]   0.00-20.40  sec  70.7 MBytes  29.1 Mbits/sec  0.444 ms  86913/138116 (63%)  receiver
+[  7]   0.00-20.40  sec  70.9 MBytes  29.1 Mbits/sec  0.461 ms  86787/138114 (63%)  receiver
 
 iperf Done.

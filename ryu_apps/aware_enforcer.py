@@ -7,7 +7,10 @@ import json
 import logging
 import os
 import csv
+import time
 from datetime import datetime
+from ryu.lib import hub
+from ryu.lib.packet import packet, arp, ipv4
 
 LOG_PATH = os.path.expanduser('~/aware_net/results/audit_trail.csv')
 os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
@@ -19,6 +22,16 @@ RL_PRIORITY = 200      # sopra le regole di simple_switch_13 (priorita' 1)
 RL_METER_ID = 1
 RL_BURST_KBIT = 1000   # ~125 KB: circa 100 ms alla velocita' limite di 10 Mbps
 
+# auto-rilevamento della congestione (soglia sul rate della porta protetta)
+DET_PROTECTED = (3, 2, 30e6)   # (dpid, porta OpenFlow, capacita' bit/s): s3-eth2 verso db_fiscale
+DET_THRESHOLD = 0.8            # congestione se il tx della porta supera l'80% della capacita'
+DET_CONSECUTIVE = 2            # campioni consecutivi sopra soglia prima di agire
+DET_POLL_S = 0.5               # periodo di polling dei contatori di porta
+DET_SOURCE_MIN_BPS = 5e6       # la sorgente da limitare deve generare almeno 5 Mbps in ingresso
+DET_LIMIT_KBPS = 10000         # limite imposto alla sorgente (meter)
+DET_RELEASE_BPS = 2e6          # rilascio se il suo traffico in ingresso scende sotto 2 Mbps
+DET_RELEASE_HOLD = 6           # ... per 6 campioni consecutivi (3 s)
+
 class AwareEnforcer(app_manager.RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
     _CONTEXTS = {'wsgi': WSGIApplication}
@@ -27,10 +40,18 @@ class AwareEnforcer(app_manager.RyuApp):
         super().__init__(*args, **kwargs)
         self.datapaths = {}
         self.rate_limits = {}   # (dpid, src_ip) -> rate_kbps
+        self.det_enabled = False
+        self.det_consec = 0
+        self.det_events = []    # eventi di rilevamento / rilascio (ultimi 50)
+        self.mitigations = {}   # src_ip -> {dpid, port, below}
+        self._seen = {}         # (dpid, porta) -> insieme di IP sorgente osservati (packet-in)
+        self._pstats = {}       # (dpid, porta) -> (t, rx_bytes, tx_bytes)
+        self._prate = {}        # (dpid, porta) -> (rx_bps, tx_bps, t)
         wsgi = kwargs['wsgi']
         wsgi.register(AwareEnforcerAPI,
                       {aware_enforcer_instance_name: self})
         self._init_audit_log()
+        hub.spawn(self._detector_loop)
         self.logger.info("AwareEnforcer avviato — API REST su porta 8080")
 
     def _init_audit_log(self):
@@ -76,6 +97,123 @@ class AwareEnforcer(app_manager.RyuApp):
             self._audit('QOS_PRIORITY', 'ALL', reason, confidence, dp.id, 'OK')
             self.logger.info(f"QoS priority={priority} su switch {dp.id}")
         return len(targets)
+
+    # ------------------------------------------------------------------
+    # Auto-rilevamento: monitoraggio -> decisione -> azione, tutto nel controller
+    # ------------------------------------------------------------------
+    @set_ev_cls(ofp_event.EventOFPPacketIn, MAIN_DISPATCHER)
+    def _packet_in_tracker(self, ev):
+        """Impara dove sono i host: una porta con UN SOLO IP sorgente osservato e' una porta di accesso."""
+        msg = ev.msg
+        try:
+            pkt = packet.Packet(msg.data)
+            a, ip4 = pkt.get_protocol(arp.arp), pkt.get_protocol(ipv4.ipv4)
+            src = a.src_ip if a else (ip4.src if ip4 else None)
+            if src and src != '0.0.0.0':
+                self._seen.setdefault((msg.datapath.id, msg.match['in_port']), set()).add(src)
+        except Exception:
+            pass
+
+    @set_ev_cls(ofp_event.EventOFPPortStatsReply, MAIN_DISPATCHER)
+    def _port_stats_reply(self, ev):
+        dpid, now = ev.msg.datapath.id, time.time()
+        for st in ev.msg.body:
+            if st.port_no >= 0xffffff00:        # porta LOCAL
+                continue
+            key = (dpid, st.port_no)
+            prev = self._pstats.get(key)
+            self._pstats[key] = (now, st.rx_bytes, st.tx_bytes)
+            if prev and now - prev[0] > 0.05:
+                dt = now - prev[0]
+                self._prate[key] = (8.0 * max(0, st.rx_bytes - prev[1]) / dt,
+                                    8.0 * max(0, st.tx_bytes - prev[2]) / dt, now)
+
+    def _edge_ports(self):
+        return {k: next(iter(v)) for k, v in self._seen.items() if len(v) == 1}
+
+    def _detector_loop(self):
+        while True:
+            hub.sleep(DET_POLL_S)
+            if not self.det_enabled:
+                continue
+            for dp in list(self.datapaths.values()):
+                dp.send_msg(dp.ofproto_parser.OFPPortStatsRequest(dp, 0, dp.ofproto.OFPP_ANY))
+            hub.sleep(0.1)                      # attesa delle risposte
+            try:
+                self._evaluate()
+            except Exception:
+                self.logger.exception("errore nel detector")
+
+    def _evaluate(self):
+        now = time.time()
+        pd, pp, cap = DET_PROTECTED
+        r = self._prate.get((pd, pp))
+        if not r or now - r[2] > 4 * DET_POLL_S:
+            return
+        tx = r[1]
+        # rilascio: il traffico offerto dalla sorgente limitata (contato PRIMA del meter) e' finito
+        for ip, m in list(self.mitigations.items()):
+            rr = self._prate.get((m['dpid'], m['port']))
+            if rr and rr[0] < DET_RELEASE_BPS:
+                m['below'] += 1
+                if m['below'] >= DET_RELEASE_HOLD:
+                    self.clear_rate_limit(ip, dpid=m['dpid'], reason="fine_congestione")
+                    self._event('release', ip, m['dpid'], m['port'], tx, rr[0], None)
+            else:
+                m['below'] = 0
+        # rilevamento
+        self.det_consec = self.det_consec + 1 if tx >= DET_THRESHOLD * cap else 0
+        if self.det_consec < DET_CONSECUTIVE:
+            return
+        edge = self._edge_ports()
+        cands = []
+        for key, ip in edge.items():
+            rr = self._prate.get(key)
+            if key != (pd, pp) and ip not in self.mitigations and rr:
+                cands.append((rr[0], ip, key))
+        if not cands:
+            return
+        rx, ip, (d, p) = max(cands)
+        if rx < DET_SOURCE_MIN_BPS:
+            return
+        t_detect = now
+        self.rate_limit_ip(ip, DET_LIMIT_KBPS, dpid=d,
+                           confidence=min(1.0, tx / cap),
+                           reason="auto: tx s%d:%d=%.1f Mbps, sorgente rx=%.1f Mbps"
+                                  % (pd, pp, tx / 1e6, rx / 1e6))
+        self.mitigations[ip] = {'dpid': d, 'port': p, 'below': 0}
+        self._event('detect', ip, d, p, tx, rx, t_detect)
+        self.det_consec = 0
+
+    def _event(self, kind, ip, dpid, port, tx, rx, t_detect):
+        self.det_events.append({'kind': kind, 'ip': ip, 'dpid': dpid, 'port': port,
+                                'tx_bps': tx, 'src_rx_bps': rx,
+                                't_detect': t_detect, 't_action': time.time()})
+        self.det_events = self.det_events[-50:]
+
+    def set_autodetect(self, enabled, reset=False):
+        if reset:
+            for ip, m in list(self.mitigations.items()):
+                self.clear_rate_limit(ip, dpid=m['dpid'], reason="reset")
+            self.mitigations.clear()
+            self.det_events = []
+            self.det_consec = 0
+            self._pstats.clear()
+            self._prate.clear()
+        self.det_enabled = bool(enabled)
+        self.logger.info("Auto-rilevamento %s", "ATTIVO" if self.det_enabled else "disattivato")
+
+    def detector_state(self):
+        pd, pp, cap = DET_PROTECTED
+        r = self._prate.get((pd, pp))
+        return {
+            'enabled': self.det_enabled,
+            'protected': {'dpid': pd, 'port': pp, 'capacity_bps': cap,
+                          'threshold': DET_THRESHOLD, 'tx_bps': r[1] if r else None},
+            'hosts': {ip: [k[0], k[1]] for k, ip in self._edge_ports().items()},
+            'mitigations': self.mitigations,
+            'events': self.det_events,
+        }
 
     @set_ev_cls(ofp_event.EventOFPErrorMsg, MAIN_DISPATCHER)
     def _error_handler(self, ev):
@@ -138,6 +276,7 @@ class AwareEnforcer(app_manager.RyuApp):
                 datapath=dp, command=ofp.OFPMC_DELETE,
                 flags=ofp.OFPMF_KBPS, meter_id=RL_METER_ID, bands=[]))
             self.rate_limits.pop((dp.id, src_ip), None)
+            self.mitigations.pop(src_ip, None)
             self._audit('RATE_LIMIT_CLEAR', src_ip, reason, 1.0, dp.id, 'INVIATO')
         return len(targets)
 
@@ -242,6 +381,22 @@ class AwareEnforcerAPI(ControllerBase):
             return self._response(body)
         except Exception as e:
             return self._response(json.dumps({'error': str(e)}), status=400)
+
+    @route('aware', '/aware/autodetect', methods=['POST'])
+    def autodetect(self, req, **kwargs):
+        try:
+            data = json.loads(req.body or b'{}')
+            self.enforcer.set_autodetect(data.get('enabled', True), data.get('reset', False))
+            return self._response(json.dumps({'enabled': self.enforcer.det_enabled, 'status': 'ok'}))
+        except Exception as e:
+            return self._response(json.dumps({'error': str(e)}), status=400)
+
+    @route('aware', '/aware/detector', methods=['GET'])
+    def detector(self, req, **kwargs):
+        try:
+            return self._response(json.dumps(self.enforcer.detector_state()))
+        except Exception as e:
+            return self._response(json.dumps({'error': str(e)}), status=500)
 
     @route('aware', '/aware/audit', methods=['GET'])
     def audit(self, req, **kwargs):

@@ -4,11 +4,17 @@
   "n_valid": 10,
   "durata_s": 20,
   "flood_rate": "80M",
-  "limit": "10000 kbit/s (OpenFlow meter su s6)",
-  "meter_drop_packets_mean": 97196.2,
-  "ping_avg_ms_mean": 2.2401,
-  "ping_avg_ms_std": 0.03003867876958341,
+  "limit": "10 Mbps (meter OpenFlow su s6, installato dal controller in auto-rilevamento)",
+  "meter_drop_packets_mean": 62846.9,
+  "ping_avg_ms_mean": 2.2415,
+  "ping_avg_ms_std": 0.021051524093677106,
   "ping_loss_pct_mean": 0.0,
   "ping_loss_pct_std": 0.0,
-  "timestamp": "2026-12-05T21:16:44"
+  "timestamp": "2026-12-05T22:25:59",
+  "detect_s_median": 1.476,
+  "detect_s_max": 1.756,
+  "action_s_median": 1.4769999999999999,
+  "action_s_max": 1.757,
+  "visible_s_median": 1.5135,
+  "visible_s_max": 1.804
 }

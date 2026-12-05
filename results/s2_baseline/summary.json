@@ -5,9 +5,10 @@
   "durata_s": 20,
   "flood_rate": "80M",
   "limit": null,
-  "ping_avg_ms_mean": 543.8112,
-  "ping_avg_ms_std": 153.90520792848798,
-  "ping_loss_pct_mean": 70.66668,
-  "ping_loss_pct_std": 16.314801429363325,
-  "timestamp": "2026-12-04T11:00:54"
+  "meter_drop_packets_mean": null,
+  "ping_avg_ms_mean": 449.1067,
+  "ping_avg_ms_std": 157.95761878150174,
+  "ping_loss_pct_mean": 70.33334,
+  "ping_loss_pct_std": 16.736905181743328,
+  "timestamp": "2026-12-05T22:21:29"
 }
