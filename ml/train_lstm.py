@@ -12,43 +12,39 @@ DATA_PATH   = os.path.expanduser('~/aware_net/data/raw/metriche_rete.csv')
 OUTPUT_DIR  = os.path.expanduser('~/aware_net/results/')
 MODEL_PATH  = os.path.expanduser('~/aware_net/ml/lstm.pt')
 
-W  = 12   # finestra input: 12 righe (una per risposta di switch)
-H  = 12   # orizzonte previsione: 12 righe avanti
+W  = 12   # finestra input: 12 campioni × 5s = 60 secondi
+H  = 12   # orizzonte previsione: 60 secondi avanti
 
 # ── Caricamento e preprocessing ──────────────────────────────────────
 df = pd.read_csv(DATA_PATH, parse_dates=['timestamp'])
 df = df.sort_values(['timestamp','datapath_id','port_no'])
 
-# Aggrega per timestamp: media di tutte le porte/switch
-ts = df.groupby('timestamp').agg(
-    tx_bytes   = ('tx_bytes',   'sum'),
-    rx_bytes   = ('rx_bytes',   'sum'),
-    tx_errors  = ('tx_errors',  'sum'),
-    rx_dropped = ('rx_dropped', 'sum'),
-).reset_index().sort_values('timestamp')
-
-# Feature derivate
-ts['total_bytes'] = ts['tx_bytes'] + ts['rx_bytes']
-ts['bw_util']     = ts['total_bytes'] / ts['total_bytes'].max()
-ts['error_rate']  = (ts['tx_errors'] + ts['rx_dropped']) / \
-                     ts['total_bytes'].clip(lower=1)
+# Serie di carico: velocita' (byte/s) da differenze dei contatori cumulativi
+from features import build_rate_series, add_features
+ts = build_rate_series(df)
+n_tr_bins = int(len(ts) * 0.70)
+rate_max  = ts['rate'].iloc[:n_tr_bins].max()      # normalizzazione sul solo training
+ts = add_features(ts, rate_max)
+joblib.dump({'rate_max': rate_max}, MODEL_PATH.replace('.pt', '_meta.pkl'))
 
 features = ['bw_util', 'error_rate']
 target   = 'bw_util'
 
 scaler = MinMaxScaler()
-data   = scaler.fit_transform(ts[features].values)
+scaler.fit(ts[features].values[:n_tr_bins])
 joblib.dump(scaler, MODEL_PATH.replace('.pt','_scaler.pkl'))
 
-# ── Sequenze sliding window ───────────────────────────────────────────
-def make_sequences(data, w, h, target_idx=0):
+# ── Sequenze sliding window (senza attraversare i buchi di raccolta) ──
+def make_sequences(ts, w, h, target_idx=0):
     X, y = [], []
-    for i in range(len(data) - w - h):
-        X.append(data[i:i+w])
-        y.append(data[i+w:i+w+h, target_idx])
+    for _, g in ts.groupby('sess'):
+        d = scaler.transform(g[features].values)
+        for i in range(len(d) - w - h):
+            X.append(d[i:i+w])
+            y.append(d[i+w:i+w+h, target_idx])
     return np.array(X, dtype=np.float32), np.array(y, dtype=np.float32)
 
-X, y = make_sequences(data, W, H)
+X, y = make_sequences(ts, W, H)
 split_tr = int(len(X) * 0.70)
 split_vl = int(len(X) * 0.85)
 
@@ -123,6 +119,9 @@ print(f"\n=== RISULTATI LSTM ===")
 print(f"RMSE  : {rmse:.4f}")
 print(f"NRMSE : {nrmse:.4f} ({nrmse*100:.2f}%)")
 print(f"MAE   : {mae:.4f}")
+last = X_te[:, -1, 0].numpy()[:, None].repeat(H, 1)
+nrmse_p = np.sqrt(((last - y_true) ** 2).mean()) / (y_true.max() - y_true.min() + 1e-8)
+print(f"Baseline persistenza (ripete l'ultimo valore): NRMSE {nrmse_p*100:.2f}%")
 
 # ── Grafici ───────────────────────────────────────────────────────────
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4))

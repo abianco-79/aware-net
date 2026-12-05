@@ -1,7 +1,7 @@
 """
 Aware-Net — Resource Forecaster
 ================================
-Loop di inferenza LSTM che legge le metriche di rete ogni 30 secondi
+Loop di inferenza LSTM che legge le metriche di rete ogni 5 minuti
 e manda azioni proattive al controller Ryu via REST API.
 """
 
@@ -15,18 +15,21 @@ import torch
 import torch.nn as nn
 import joblib
 from datetime import datetime
+from features import build_rate_series, add_features
 
 # ── Configurazione ────────────────────────────────────────────────────
 METRICS_PATH  = os.path.expanduser('~/aware_net/data/raw/metriche_rete.csv')
 MODEL_PATH    = os.path.expanduser('~/aware_net/ml/lstm.pt')
 SCALER_PATH   = os.path.expanduser('~/aware_net/ml/lstm_scaler.pkl')
+META_PATH     = os.path.expanduser('~/aware_net/ml/lstm_meta.pkl')
 RYU_API       = 'http://localhost:8080/aware'
 POLL_INTERVAL = 30        # secondi tra un'inferenza e la successiva
-W             = 12        # finestra input LSTM (12 righe, circa 10 s con 6 switch)
+W             = 12        # finestra input LSTM (12 × 5s = 60s)
 SOGLIA_QOS    = 0.80      # se bw_util prevista > 80% → attiva QoS
 LOG_PATH      = os.path.expanduser('~/aware_net/results/forecaster_log.csv')
 
 os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+RATE_MAX = joblib.load(META_PATH)['rate_max'] if os.path.exists(META_PATH) else 1.0
 
 # ── Modello LSTM ──────────────────────────────────────────────────────
 class LSTMForecaster(nn.Module):
@@ -55,41 +58,16 @@ def get_latest_window():
     df = pd.read_csv(METRICS_PATH, parse_dates=['timestamp'])
     df = df.sort_values('timestamp')
 
-    # Aggrega per timestamp
-    ts = df.groupby('timestamp').agg(
-        tx_bytes   = ('tx_bytes',   'sum'),
-        rx_bytes   = ('rx_bytes',   'sum'),
-        tx_errors  = ('tx_errors',  'sum'),
-        rx_dropped = ('rx_dropped', 'sum'),
-    ).reset_index()
-
-    ts['total_bytes'] = ts['tx_bytes'] + ts['rx_bytes']
-    ts['bw_util']     = ts['total_bytes'] / ts['total_bytes'].max()
-    ts['error_rate']  = (ts['tx_errors'] + ts['rx_dropped']) / \
-                         ts['total_bytes'].clip(lower=1)
+    # Serie di carico (byte/s da differenze dei contatori cumulativi),
+    # identica a quella usata in addestramento (ml/features.py)
+    ts = build_rate_series(df)
+    ts = add_features(ts, RATE_MAX)
+    ts = ts[ts['sess'] == ts['sess'].iloc[-1]]      # solo l'ultima sessione continua
 
     features = ['bw_util', 'error_rate']
     if len(ts) < W:
         return None, None
     return ts[features].values[-W:], ts['bw_util'].values[-1]
-
-def send_qos(confidence, reason):
-    """Manda azione QoS al controller Ryu."""
-    try:
-        r = requests.post(f"{RYU_API}/qos", json={
-            'priority': 80,
-            'reason': reason,
-            'confidence': confidence
-        }, timeout=3)
-        return r.json()
-    except Exception as e:
-        return {'error': str(e)}
-
-def log_action(bw_current, bw_predicted, action, response):
-    """Registra l'azione nel log."""
-    with open(LOG_PATH, 'a') as f:
-        f.write(f"{datetime.now().isoformat()},{bw_current:.4f},"
-                f"{bw_predicted:.4f},{action},{response}\n")
 
 def main():
     print("=" * 50)
