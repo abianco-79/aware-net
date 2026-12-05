@@ -1,0 +1,103 @@
+{
+  "n_samples": 3840,
+  "n_positive": 416,
+  "n_scenarios": 45,
+  "cv": "GroupKFold per scenario",
+  "models": {
+    "soglia_rx": {
+      "precision": 0.6046511627906976,
+      "recall": 1.0,
+      "f1": 0.7536231884057971,
+      "falsi_positivi_per_tipo": {
+        "flood": 0,
+        "idle": 0,
+        "mixed": 145,
+        "ping": 0,
+        "tcp_bulk": 124,
+        "tcp_lim": 3,
+        "udp_mod": 0
+      }
+    },
+    "logistica": {
+      "precision": 0.5820433436532507,
+      "recall": 0.9038461538461539,
+      "f1": 0.7080979284369114,
+      "falsi_positivi_per_tipo": {
+        "flood": 0,
+        "idle": 0,
+        "mixed": 145,
+        "ping": 0,
+        "tcp_bulk": 124,
+        "tcp_lim": 1,
+        "udp_mod": 0
+      }
+    },
+    "albero_d3": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "falsi_positivi_per_tipo": {
+        "flood": 0,
+        "idle": 0,
+        "mixed": 0,
+        "ping": 0,
+        "tcp_bulk": 0,
+        "tcp_lim": 0,
+        "udp_mod": 0
+      }
+    },
+    "foresta_30x4": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "falsi_positivi_per_tipo": {
+        "flood": 0,
+        "idle": 0,
+        "mixed": 0,
+        "ping": 0,
+        "tcp_bulk": 0,
+        "tcp_lim": 0,
+        "udp_mod": 0
+      }
+    }
+  },
+  "con_sei_feature": {
+    "logistica": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "falsi_positivi": 0
+    },
+    "albero_d3": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "falsi_positivi": 0
+    },
+    "foresta_30x4": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "falsi_positivi": 0
+    }
+  },
+  "con_sei_feature_importanze_albero": {
+    "rx_mbps": 0.0,
+    "tx_mbps": 0.0,
+    "rx_kpps": 0.9999999999999327,
+    "ack_ratio": 0.0,
+    "avg_pkt_b": 0.0,
+    "d_rx_mbps": 6.727951529228008e-14
+  },
+  "export": {
+    "model": "albero_d3",
+    "max_abs_diff_vs_sklearn": 0.0
+  },
+  "feature_importances": {
+    "rx_mbps": 0.8543189818575158,
+    "tx_mbps": 0.14568101814248416,
+    "ack_ratio": 0.0,
+    "d_rx_mbps": 0.0
+  },
+  "tree_text": "|--- rx_mbps <= 36.29\n|   |--- class: 0\n|--- rx_mbps >  36.29\n|   |--- tx_mbps <= 0.19\n|   |   |--- class: 1\n|   |--- tx_mbps >  0.19\n|   |   |--- rx_mbps <= 92.04\n|   |   |   |--- class: 0\n|   |   |--- rx_mbps >  92.04\n|   |   |   |--- class: 0\n"
+}

@@ -1,0 +1,77 @@
+{
+  "threshold/flood_only": {
+    "n_valid": 10,
+    "false_positive": 0,
+    "flood_detected": 10,
+    "reaction_median_s": 1.43,
+    "reaction_ci95": [
+      1.33,
+      1.62
+    ]
+  },
+  "threshold/benign_tcp": {
+    "n_valid": 10,
+    "false_positive": 10,
+    "tcp_goodput_median_mbps": 9.775,
+    "tcp_goodput_min_max": [
+      9.33,
+      10.27
+    ]
+  },
+  "threshold/flood_plus_tcp": {
+    "n_valid": 10,
+    "false_positive": 10,
+    "flood_detected": 10,
+    "reaction_median_s": 1.6,
+    "reaction_ci95": [
+      1.5,
+      1.645
+    ],
+    "tcp_goodput_median_mbps": 7.865,
+    "tcp_goodput_min_max": [
+      7.39,
+      8.39
+    ]
+  },
+  "ml/flood_only": {
+    "n_valid": 10,
+    "false_positive": 0,
+    "flood_detected": 10,
+    "reaction_median_s": 1.3,
+    "reaction_ci95": [
+      1.12,
+      1.465
+    ]
+  },
+  "ml/benign_tcp": {
+    "n_valid": 10,
+    "false_positive": 0,
+    "tcp_goodput_median_mbps": 28.655,
+    "tcp_goodput_min_max": [
+      28.61,
+      28.67
+    ]
+  },
+  "ml/flood_plus_tcp": {
+    "n_valid": 10,
+    "false_positive": 0,
+    "flood_detected": 10,
+    "reaction_median_s": 1.28,
+    "reaction_ci95": [
+      1.04,
+      1.39
+    ],
+    "tcp_goodput_median_mbps": 17.325000000000003,
+    "tcp_goodput_min_max": [
+      16.47,
+      18.06
+    ]
+  },
+  "_test": {
+    "reazione_flood_only_mannwhitney_p": 0.05372219923209223,
+    "reazione_flood_plus_tcp_mannwhitney_p": 0.0008533777298724805,
+    "goodput_benign_tcp_mannwhitney_p": 0.00017265399688226732,
+    "goodput_flood_plus_tcp_mannwhitney_p": 0.00018165114609146497,
+    "falsi_positivi_benign_tcp_fisher_p": 1.082508822446903e-05
+  }
+}

@@ -9,7 +9,7 @@ La versione che corrisponde ai risultati della tesi è il tag `v1.0-tesi`.
 | Componente | Stato |
 |---|---|
 | Topologia Mininet (16 host, 6 switch) | funzionante |
-| Esperimento Scenario 2 (congestione + auto-rilevamento a soglia nel controller + meter OpenFlow) | validato, 10 run per configurazione |
+| Esperimento Scenario 2 (congestione + auto-rilevamento nel controller (soglia o albero appreso) + meter OpenFlow) | validato, 10 run per configurazione |
 | Monitor Ryu (`aware_monitor.py`) e enforcer REST (`aware_enforcer.py`) | implementati |
 | Classificatori XGBoost/RF su CIC-IDS-2017 | valutati solo offline, non integrati nel controller |
 | LSTM Sogei (dati sintetici) | addestrato offline, NRMSE 2,60% |
@@ -126,3 +126,25 @@ Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 808
 - LSTM Mininet: NRMSE 6.3% contro 7.3% della baseline di persistenza (ripete l'ultimo valore); il test set ha un solo episodio di traffico, quindi il vantaggio non è statisticamente solido.
 - Un solo scenario di congestione validato; risultati ottenuti in emulazione.
 - La mitigazione dello Scenario 2 è applicata dallo script dell'esperimento, non decisa dal sistema.
+
+## Rilevatore appreso e confronto con la soglia (S6)
+
+Il controller ha due rilevatori selezionabili: `POST /aware/autodetect {"enabled": true, "mode": "threshold" | "ml"}`.
+Quello appreso è un albero di decisione sui contatori di porta (`ml/port_detector.json`), eseguito in puro Python nel controller.
+
+    python3 experiments/collect_port_data.py     # dati etichettati (~15 min) -> data/raw/port_samples.csv
+    python3 ml/train_port_detector.py            # -> ml/port_detector.json, results/port_detector_report.json
+    python3 experiments/run_s6.py                # S6: soglia contro albero, 60 run (~35 min) -> results/s6/
+    python3 experiments/run_s6.py summary
+
+| S6 (10 run per configurazione) | Soglia | Albero appreso |
+|---|---|---|
+| TCP legittimo limitato, solo TCP | 10/10 | 0/10 |
+| Banda TCP, solo TCP (Mbps) | 9.8 [9.3-10.3] | 28.7 [28.6-28.7] |
+| Banda TCP, flood più TCP (Mbps) | 7.9 [7.4-8.4] | 17.3 [16.5-18.1] |
+| Reazione, solo flood (s) | 1.43 [1.33-1.62] | 1.30 [1.12-1.47] |
+| Reazione, flood più TCP (s) | 1.60 [1.50-1.65] | 1.28 [1.04-1.39] |
+
+Limiti: le etichette (flood = UDP >= 40 Mbps a senso unico) sono definite da noi; stesso testbed per addestramento e test;
+pacchetti/s e dimensione media escluse perché il TSO/GSO di Mininet li falsa; l'albero è di fatto la regola
+"alto volume a senso unico", che una regola scritta a mano potrebbe riprodurre (non provato).

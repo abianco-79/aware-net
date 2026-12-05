@@ -32,6 +32,12 @@ DET_LIMIT_KBPS = 10000         # limite imposto alla sorgente (meter)
 DET_RELEASE_BPS = 2e6          # rilascio se il suo traffico in ingresso scende sotto 2 Mbps
 DET_RELEASE_HOLD = 6           # ... per 6 campioni consecutivi (3 s)
 
+# rilevatore appreso (modello esportato in JSON da ml/train_port_detector.py)
+ML_MODEL_PATH = os.path.expanduser('~/aware_net/ml/port_detector.json')
+ML_P_THRESHOLD = 0.5           # probabilita' minima di "flood" per contare un campione
+ML_CONSECUTIVE = 2             # campioni consecutivi sopra soglia prima di agire
+FEATURES = ['rx_mbps', 'tx_mbps', 'rx_kpps', 'ack_ratio', 'avg_pkt_b', 'd_rx_mbps']
+
 class AwareEnforcer(app_manager.RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
     _CONTEXTS = {'wsgi': WSGIApplication}
@@ -46,7 +52,13 @@ class AwareEnforcer(app_manager.RyuApp):
         self.mitigations = {}   # src_ip -> {dpid, port, below}
         self._seen = {}         # (dpid, porta) -> insieme di IP sorgente osservati (packet-in)
         self._pstats = {}       # (dpid, porta) -> (t, rx_bytes, tx_bytes)
-        self._prate = {}        # (dpid, porta) -> (rx_bps, tx_bps, t)
+        self._prate = {}        # (dpid, porta) -> (rx_bps, tx_bps, t, rx_pps, tx_pps)
+        self._rx_prev = {}      # (dpid, porta) -> rx_bps del campione precedente
+        self.poll_enabled = False   # polling dei contatori anche senza rilevamento (raccolta dati)
+        self.det_mode = 'threshold'  # 'threshold' | 'ml'
+        self.ml = None          # modello caricato
+        self.ml_consec = {}     # (dpid, porta) -> campioni consecutivi sopra soglia
+        self._meter_ids = {}    # src_ip -> id del meter (uno per sorgente)
         wsgi = kwargs['wsgi']
         wsgi.register(AwareEnforcerAPI,
                       {aware_enforcer_instance_name: self})
@@ -122,46 +134,107 @@ class AwareEnforcer(app_manager.RyuApp):
                 continue
             key = (dpid, st.port_no)
             prev = self._pstats.get(key)
-            self._pstats[key] = (now, st.rx_bytes, st.tx_bytes)
+            self._pstats[key] = (now, st.rx_bytes, st.tx_bytes, st.rx_packets, st.tx_packets)
             if prev and now - prev[0] > 0.05:
                 dt = now - prev[0]
+                old = self._prate.get(key)
+                self._rx_prev[key] = old[0] if old else 0.0
                 self._prate[key] = (8.0 * max(0, st.rx_bytes - prev[1]) / dt,
-                                    8.0 * max(0, st.tx_bytes - prev[2]) / dt, now)
+                                    8.0 * max(0, st.tx_bytes - prev[2]) / dt, now,
+                                    max(0, st.rx_packets - prev[3]) / dt,
+                                    max(0, st.tx_packets - prev[4]) / dt)
+
+    def port_features(self, key):
+        """Feature di una porta dal campione piu' recente: le STESSE per raccolta dati e inferenza."""
+        r = self._prate.get(key)
+        if not r:
+            return None
+        rx, tx, _t, rpps, tpps = r
+        return {'rx_mbps': rx / 1e6,
+                'tx_mbps': tx / 1e6,
+                'rx_kpps': rpps / 1e3,
+                'ack_ratio': tpps / (rpps + 1.0),
+                'avg_pkt_b': (rx / 8.0 / rpps) if rpps > 1 else 0.0,
+                'd_rx_mbps': (rx - self._rx_prev.get(key, 0.0)) / 1e6}
+
+    def ports_snapshot(self):
+        out = []
+        for key, ip in self._edge_ports().items():
+            r = self._prate.get(key)
+            if not r:
+                continue
+            f = self.port_features(key)
+            d = {'ip': ip, 'dpid': key[0], 'port': key[1], 't': r[2]}
+            d.update(f)
+            out.append(d)
+        return {'t': time.time(), 'features': FEATURES, 'ports': out}
 
     def _edge_ports(self):
         return {k: next(iter(v)) for k, v in self._seen.items() if len(v) == 1}
 
+    # --- modello appreso: inferenza in puro Python (nessuna dipendenza) ---
+    def load_model(self, path=ML_MODEL_PATH):
+        with open(path) as f:
+            m = json.load(f)
+        unknown = [f for f in m['features'] if f not in FEATURES]
+        if unknown:
+            raise ValueError("il modello usa feature che il controller non calcola: %s" % unknown)
+        self.ml = m
+        self.logger.info("Modello caricato: %s (%d alberi)", m.get('model'), len(m['trees']))
+
+    def ml_predict(self, feats):
+        x = [feats[f] for f in self.ml['features']]
+        acc = 0.0
+        for t in self.ml['trees']:
+            n = 0
+            while t['left'][n] != -1:
+                n = t['left'][n] if x[t['feature'][n]] <= t['threshold'][n] else t['right'][n]
+            acc += t['p1'][n]
+        return acc / len(self.ml['trees'])
+
     def _detector_loop(self):
         while True:
             hub.sleep(DET_POLL_S)
-            if not self.det_enabled:
+            if not (self.det_enabled or self.poll_enabled):
                 continue
             for dp in list(self.datapaths.values()):
                 dp.send_msg(dp.ofproto_parser.OFPPortStatsRequest(dp, 0, dp.ofproto.OFPP_ANY))
             hub.sleep(0.1)                      # attesa delle risposte
+            if not self.det_enabled:
+                continue
             try:
-                self._evaluate()
+                self._release_check()
+                if self.det_mode == 'ml':
+                    self._evaluate_ml()
+                else:
+                    self._evaluate_threshold()
             except Exception:
                 self.logger.exception("errore nel detector")
 
-    def _evaluate(self):
-        now = time.time()
+    def _protected_tx(self):
         pd, pp, cap = DET_PROTECTED
         r = self._prate.get((pd, pp))
-        if not r or now - r[2] > 4 * DET_POLL_S:
-            return
-        tx = r[1]
-        # rilascio: il traffico offerto dalla sorgente limitata (contato PRIMA del meter) e' finito
+        return r[1] if r else 0.0
+
+    def _release_check(self):
+        """Rilascio: il traffico offerto dalla sorgente limitata (contato PRIMA del meter) e' finito."""
         for ip, m in list(self.mitigations.items()):
             rr = self._prate.get((m['dpid'], m['port']))
             if rr and rr[0] < DET_RELEASE_BPS:
                 m['below'] += 1
                 if m['below'] >= DET_RELEASE_HOLD:
                     self.clear_rate_limit(ip, dpid=m['dpid'], reason="fine_congestione")
-                    self._event('release', ip, m['dpid'], m['port'], tx, rr[0], None)
+                    self._event('release', ip, m['dpid'], m['port'], self._protected_tx(), rr[0], None)
             else:
                 m['below'] = 0
-        # rilevamento
+
+    def _evaluate_threshold(self):
+        now = time.time()
+        pd, pp, cap = DET_PROTECTED
+        r = self._prate.get((pd, pp))
+        if not r or now - r[2] > 4 * DET_POLL_S:
+            return
+        tx = r[1]
         self.det_consec = self.det_consec + 1 if tx >= DET_THRESHOLD * cap else 0
         if self.det_consec < DET_CONSECUTIVE:
             return
@@ -176,38 +249,71 @@ class AwareEnforcer(app_manager.RyuApp):
         rx, ip, (d, p) = max(cands)
         if rx < DET_SOURCE_MIN_BPS:
             return
-        t_detect = now
         self.rate_limit_ip(ip, DET_LIMIT_KBPS, dpid=d,
                            confidence=min(1.0, tx / cap),
-                           reason="auto: tx s%d:%d=%.1f Mbps, sorgente rx=%.1f Mbps"
+                           reason="auto-soglia: tx s%d:%d=%.1f Mbps, sorgente rx=%.1f Mbps"
                                   % (pd, pp, tx / 1e6, rx / 1e6))
         self.mitigations[ip] = {'dpid': d, 'port': p, 'below': 0}
-        self._event('detect', ip, d, p, tx, rx, t_detect)
+        self._event('detect', ip, d, p, tx, rx, now)
         self.det_consec = 0
 
-    def _event(self, kind, ip, dpid, port, tx, rx, t_detect):
+    def _evaluate_ml(self):
+        if not self.ml:
+            return
+        now = time.time()
+        for key, ip in self._edge_ports().items():
+            r = self._prate.get(key)
+            if not r or now - r[2] > 4 * DET_POLL_S or ip in self.mitigations:
+                self.ml_consec.pop(key, None)
+                continue
+            p = self.ml_predict(self.port_features(key))
+            self.ml_consec[key] = self.ml_consec.get(key, 0) + 1 if p >= ML_P_THRESHOLD else 0
+            if self.ml_consec[key] >= ML_CONSECUTIVE:
+                tx = self._protected_tx()
+                self.rate_limit_ip(ip, DET_LIMIT_KBPS, dpid=key[0], confidence=p,
+                                   reason="auto-ml: p(flood)=%.2f, rx=%.1f Mbps" % (p, r[0] / 1e6))
+                self.mitigations[ip] = {'dpid': key[0], 'port': key[1], 'below': 0}
+                self._event('detect', ip, key[0], key[1], tx, r[0], now, p=p)
+                self.ml_consec[key] = 0
+
+    def _event(self, kind, ip, dpid, port, tx, rx, t_detect, p=None):
         self.det_events.append({'kind': kind, 'ip': ip, 'dpid': dpid, 'port': port,
-                                'tx_bps': tx, 'src_rx_bps': rx,
+                                'tx_bps': tx, 'src_rx_bps': rx, 'p': p, 'mode': self.det_mode,
                                 't_detect': t_detect, 't_action': time.time()})
         self.det_events = self.det_events[-50:]
 
-    def set_autodetect(self, enabled, reset=False):
+    def set_autodetect(self, enabled, reset=False, mode=None, poll=None):
+        if mode is not None:
+            if mode not in ('threshold', 'ml'):
+                raise ValueError("mode deve essere 'threshold' o 'ml'")
+            if mode == 'ml':
+                self.load_model()
+            self.det_mode = mode
+        if poll is not None:
+            self.poll_enabled = bool(poll)
         if reset:
             for ip, m in list(self.mitigations.items()):
                 self.clear_rate_limit(ip, dpid=m['dpid'], reason="reset")
             self.mitigations.clear()
             self.det_events = []
             self.det_consec = 0
+            self.ml_consec.clear()
             self._pstats.clear()
             self._prate.clear()
+            self._rx_prev.clear()
         self.det_enabled = bool(enabled)
-        self.logger.info("Auto-rilevamento %s", "ATTIVO" if self.det_enabled else "disattivato")
+        self.logger.info("Auto-rilevamento %s (modo %s, polling %s)",
+                         "ATTIVO" if self.det_enabled else "disattivato",
+                         self.det_mode, self.poll_enabled)
 
     def detector_state(self):
         pd, pp, cap = DET_PROTECTED
         r = self._prate.get((pd, pp))
         return {
             'enabled': self.det_enabled,
+            'mode': self.det_mode,
+            'ml_loaded': bool(self.ml),
+            'polling': self.poll_enabled,
             'protected': {'dpid': pd, 'port': pp, 'capacity_bps': cap,
                           'threshold': DET_THRESHOLD, 'tx_bps': r[1] if r else None},
             'hosts': {ip: [k[0], k[1]] for k, ip in self._edge_ports().items()},
@@ -229,25 +335,31 @@ class AwareEnforcer(app_manager.RyuApp):
         dp = self.datapaths.get(int(dpid))
         return [dp] if dp else []
 
+    def _meter_id(self, src_ip):
+        if src_ip not in self._meter_ids:
+            self._meter_ids[src_ip] = RL_METER_ID + len(self._meter_ids)
+        return self._meter_ids[src_ip]
+
     def rate_limit_ip(self, src_ip, rate_kbps, dpid=None, confidence=1.0,
                       reason="congestion"):
         """Limita a rate_kbps il traffico con ipv4_src=src_ip: meter OpenFlow 1.3
         (banda 'drop') + flow che applica il meter e inoltra con NORMAL."""
         rate_kbps = int(rate_kbps)
         targets = self._select_dps(dpid)
+        mid = self._meter_id(src_ip)
         for dp in targets:
             parser, ofp = dp.ofproto_parser, dp.ofproto
             # il meter va (ri)creato: prima DELETE (ignorato se assente), poi ADD
             dp.send_msg(parser.OFPMeterMod(
                 datapath=dp, command=ofp.OFPMC_DELETE,
-                flags=ofp.OFPMF_KBPS, meter_id=RL_METER_ID, bands=[]))
+                flags=ofp.OFPMF_KBPS, meter_id=mid, bands=[]))
             band = parser.OFPMeterBandDrop(rate=rate_kbps, burst_size=RL_BURST_KBIT)
             dp.send_msg(parser.OFPMeterMod(
                 datapath=dp, command=ofp.OFPMC_ADD,
                 flags=ofp.OFPMF_KBPS | ofp.OFPMF_BURST | ofp.OFPMF_STATS,
-                meter_id=RL_METER_ID, bands=[band]))
+                meter_id=mid, bands=[band]))
             match = parser.OFPMatch(eth_type=0x0800, ipv4_src=src_ip)
-            inst = [parser.OFPInstructionMeter(RL_METER_ID),
+            inst = [parser.OFPInstructionMeter(mid),
                     parser.OFPInstructionActions(
                         ofp.OFPIT_APPLY_ACTIONS,
                         [parser.OFPActionOutput(ofp.OFPP_NORMAL)])]
@@ -265,6 +377,7 @@ class AwareEnforcer(app_manager.RyuApp):
     def clear_rate_limit(self, src_ip, dpid=None, reason="end_of_mitigation"):
         """Rimuove la regola di rate-limit e il meter."""
         targets = self._select_dps(dpid)
+        mid = self._meter_id(src_ip)
         for dp in targets:
             parser, ofp = dp.ofproto_parser, dp.ofproto
             match = parser.OFPMatch(eth_type=0x0800, ipv4_src=src_ip)
@@ -274,7 +387,7 @@ class AwareEnforcer(app_manager.RyuApp):
                 out_port=ofp.OFPP_ANY, out_group=ofp.OFPG_ANY))
             dp.send_msg(parser.OFPMeterMod(
                 datapath=dp, command=ofp.OFPMC_DELETE,
-                flags=ofp.OFPMF_KBPS, meter_id=RL_METER_ID, bands=[]))
+                flags=ofp.OFPMF_KBPS, meter_id=mid, bands=[]))
             self.rate_limits.pop((dp.id, src_ip), None)
             self.mitigations.pop(src_ip, None)
             self._audit('RATE_LIMIT_CLEAR', src_ip, reason, 1.0, dp.id, 'INVIATO')
@@ -386,10 +499,19 @@ class AwareEnforcerAPI(ControllerBase):
     def autodetect(self, req, **kwargs):
         try:
             data = json.loads(req.body or b'{}')
-            self.enforcer.set_autodetect(data.get('enabled', True), data.get('reset', False))
-            return self._response(json.dumps({'enabled': self.enforcer.det_enabled, 'status': 'ok'}))
+            self.enforcer.set_autodetect(data.get('enabled', True), data.get('reset', False),
+                                         mode=data.get('mode'), poll=data.get('poll'))
+            return self._response(json.dumps({'enabled': self.enforcer.det_enabled,
+                                              'mode': self.enforcer.det_mode, 'status': 'ok'}))
         except Exception as e:
             return self._response(json.dumps({'error': str(e)}), status=400)
+
+    @route('aware', '/aware/ports', methods=['GET'])
+    def ports(self, req, **kwargs):
+        try:
+            return self._response(json.dumps(self.enforcer.ports_snapshot()))
+        except Exception as e:
+            return self._response(json.dumps({'error': str(e)}), status=500)
 
     @route('aware', '/aware/detector', methods=['GET'])
     def detector(self, req, **kwargs):
