@@ -13,7 +13,7 @@ La versione che corrisponde ai risultati della tesi è il tag `v1.0-tesi`.
 | Monitor Ryu (`aware_monitor.py`) e enforcer REST (`aware_enforcer.py`) | implementati |
 | Classificatori XGBoost/RF su CIC-IDS-2017 | valutati solo offline, non integrati nel controller |
 | LSTM Sogei (dati sintetici) | addestrato offline, NRMSE 2,60% |
-| LSTM Mininet + forecaster | prototipo, mai eseguito end-to-end; NRMSE 6,3% (baseline di persistenza 7,3%) |
+| LSTM Mininet + forecaster | prototipo, mai eseguito end-to-end; NRMSE 6,3% (baseline «ripeti l'ultimo valore»: 7,3%) |
 
 ## Struttura
 
@@ -122,6 +122,6 @@ Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 808
 
 - Il classificatore non è integrato: le feature CICFlowMeter non corrispondono ai contatori OpenFlow.
 - La regola QoS dell'enforcer ha match generico e non differenzia i flussi.
-- LSTM Mininet: NRMSE 6,3% (persistenza 7,3%). Il carico è la velocità (byte/s) ricostruita dalle differenze dei contatori OpenFlow (`ml/features.py`). Una prima versione usava i contatori cumulativi e dava 29,7%: il CSV ha un solo switch per timestamp, quindi la feature misurava quale switch era stato campionato. Il test set è quasi sempre a riposo e contiene un solo episodio di traffico: la capacità di anticipare i picchi non è dimostrata in modo statisticamente solido.
+- LSTM Mininet: NRMSE 6,3% (baseline «ripeti l'ultimo valore»: 7,3%). Il carico è la velocità (byte/s) ricostruita dalle differenze dei contatori OpenFlow (`ml/features.py`). Il test set è quasi sempre a riposo e contiene un solo episodio di traffico: la capacità di anticipare i picchi non è dimostrata in modo statisticamente solido.
 - Un solo scenario di congestione validato; risultati ottenuti in emulazione.
 - La mitigazione dello Scenario 2 è applicata dallo script dell'esperimento, non decisa dal sistema.
