@@ -14,6 +14,11 @@ os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
 
 aware_enforcer_instance_name = 'aware_enforcer_api'
 
+# rate-limit via OpenFlow meter (OF 1.3): una regola per sorgente
+RL_PRIORITY = 200      # sopra le regole di simple_switch_13 (priorita' 1)
+RL_METER_ID = 1
+RL_BURST_KBIT = 1000   # ~125 KB: circa 100 ms alla velocita' limite di 10 Mbps
+
 class AwareEnforcer(app_manager.RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
     _CONTEXTS = {'wsgi': WSGIApplication}
@@ -21,6 +26,7 @@ class AwareEnforcer(app_manager.RyuApp):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.datapaths = {}
+        self.rate_limits = {}   # (dpid, src_ip) -> rate_kbps
         wsgi = kwargs['wsgi']
         wsgi.register(AwareEnforcerAPI,
                       {aware_enforcer_instance_name: self})
@@ -69,6 +75,70 @@ class AwareEnforcer(app_manager.RyuApp):
             dp.send_msg(mod)
             self._audit('QOS_PRIORITY', 'ALL', reason, confidence, dp.id, 'OK')
             self.logger.info(f"QoS priority={priority} su switch {dp.id}")
+        return len(targets)
+
+    @set_ev_cls(ofp_event.EventOFPErrorMsg, MAIN_DISPATCHER)
+    def _error_handler(self, ev):
+        msg = ev.msg
+        self.logger.error("OFPErrorMsg dpid=%s type=%s code=%s",
+                          msg.datapath.id, msg.type, msg.code)
+        self._audit('OF_ERROR', 'type=%s code=%s' % (msg.type, msg.code),
+                    'errore dallo switch', 0, msg.datapath.id, 'ERRORE')
+
+    def _select_dps(self, dpid=None):
+        if dpid is None:
+            return list(self.datapaths.values())
+        dp = self.datapaths.get(int(dpid))
+        return [dp] if dp else []
+
+    def rate_limit_ip(self, src_ip, rate_kbps, dpid=None, confidence=1.0,
+                      reason="congestion"):
+        """Limita a rate_kbps il traffico con ipv4_src=src_ip: meter OpenFlow 1.3
+        (banda 'drop') + flow che applica il meter e inoltra con NORMAL."""
+        rate_kbps = int(rate_kbps)
+        targets = self._select_dps(dpid)
+        for dp in targets:
+            parser, ofp = dp.ofproto_parser, dp.ofproto
+            # il meter va (ri)creato: prima DELETE (ignorato se assente), poi ADD
+            dp.send_msg(parser.OFPMeterMod(
+                datapath=dp, command=ofp.OFPMC_DELETE,
+                flags=ofp.OFPMF_KBPS, meter_id=RL_METER_ID, bands=[]))
+            band = parser.OFPMeterBandDrop(rate=rate_kbps, burst_size=RL_BURST_KBIT)
+            dp.send_msg(parser.OFPMeterMod(
+                datapath=dp, command=ofp.OFPMC_ADD,
+                flags=ofp.OFPMF_KBPS | ofp.OFPMF_BURST | ofp.OFPMF_STATS,
+                meter_id=RL_METER_ID, bands=[band]))
+            match = parser.OFPMatch(eth_type=0x0800, ipv4_src=src_ip)
+            inst = [parser.OFPInstructionMeter(RL_METER_ID),
+                    parser.OFPInstructionActions(
+                        ofp.OFPIT_APPLY_ACTIONS,
+                        [parser.OFPActionOutput(ofp.OFPP_NORMAL)])]
+            dp.send_msg(parser.OFPFlowMod(
+                datapath=dp, priority=RL_PRIORITY, match=match,
+                instructions=inst, hard_timeout=600))
+            self.rate_limits[(dp.id, src_ip)] = rate_kbps
+            self._audit('RATE_LIMIT', src_ip,
+                        '%s (%d kbit/s)' % (reason, rate_kbps),
+                        confidence, dp.id, 'INVIATO')
+            self.logger.warning("RATE LIMIT %s a %d kbit/s su switch %s",
+                                src_ip, rate_kbps, dp.id)
+        return len(targets)
+
+    def clear_rate_limit(self, src_ip, dpid=None, reason="end_of_mitigation"):
+        """Rimuove la regola di rate-limit e il meter."""
+        targets = self._select_dps(dpid)
+        for dp in targets:
+            parser, ofp = dp.ofproto_parser, dp.ofproto
+            match = parser.OFPMatch(eth_type=0x0800, ipv4_src=src_ip)
+            dp.send_msg(parser.OFPFlowMod(
+                datapath=dp, command=ofp.OFPFC_DELETE_STRICT,
+                priority=RL_PRIORITY, match=match,
+                out_port=ofp.OFPP_ANY, out_group=ofp.OFPG_ANY))
+            dp.send_msg(parser.OFPMeterMod(
+                datapath=dp, command=ofp.OFPMC_DELETE,
+                flags=ofp.OFPMF_KBPS, meter_id=RL_METER_ID, bands=[]))
+            self.rate_limits.pop((dp.id, src_ip), None)
+            self._audit('RATE_LIMIT_CLEAR', src_ip, reason, 1.0, dp.id, 'INVIATO')
         return len(targets)
 
     def block_ip(self, src_ip, confidence=1.0, reason="anomaly"):
@@ -137,6 +207,38 @@ class AwareEnforcerAPI(ControllerBase):
                 'switches_updated': n,
                 'status': 'ok'
             })
+            return self._response(body)
+        except Exception as e:
+            return self._response(json.dumps({'error': str(e)}), status=400)
+
+    @route('aware', '/aware/ratelimit', methods=['POST'])
+    def ratelimit(self, req, **kwargs):
+        try:
+            data       = json.loads(req.body)
+            src_ip     = data['src_ip']
+            rate_kbps  = int(data['rate_kbps'])
+            dpid       = data.get('dpid')
+            confidence = float(data.get('confidence', 1.0))
+            reason     = data.get('reason', 'congestion')
+            n = self.enforcer.rate_limit_ip(
+                src_ip=src_ip, rate_kbps=rate_kbps, dpid=dpid,
+                confidence=confidence, reason=reason)
+            body = json.dumps({
+                'action': 'RATE_LIMIT', 'src_ip': src_ip,
+                'rate_kbps': rate_kbps, 'switches_updated': n,
+                'status': 'ok' if n else 'nessuno switch'})
+            return self._response(body, status=200 if n else 404)
+        except Exception as e:
+            return self._response(json.dumps({'error': str(e)}), status=400)
+
+    @route('aware', '/aware/ratelimit', methods=['DELETE'])
+    def ratelimit_clear(self, req, **kwargs):
+        try:
+            data   = json.loads(req.body)
+            n = self.enforcer.clear_rate_limit(
+                src_ip=data['src_ip'], dpid=data.get('dpid'))
+            body = json.dumps({'action': 'RATE_LIMIT_CLEAR',
+                               'switches_updated': n, 'status': 'ok'})
             return self._response(body)
         except Exception as e:
             return self._response(json.dumps({'error': str(e)}), status=400)

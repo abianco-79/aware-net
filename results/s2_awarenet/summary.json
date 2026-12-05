@@ -4,10 +4,11 @@
   "n_valid": 10,
   "durata_s": 20,
   "flood_rate": "80M",
-  "limit": "10mbit",
-  "ping_avg_ms_mean": 2.3077,
-  "ping_avg_ms_std": 0.12032830091046748,
+  "limit": "10000 kbit/s (OpenFlow meter su s6)",
+  "meter_drop_packets_mean": 97196.2,
+  "ping_avg_ms_mean": 2.2401,
+  "ping_avg_ms_std": 0.03003867876958341,
   "ping_loss_pct_mean": 0.0,
   "ping_loss_pct_std": 0.0,
-  "timestamp": "2026-12-04T11:19:22"
+  "timestamp": "2026-12-05T21:16:44"
 }

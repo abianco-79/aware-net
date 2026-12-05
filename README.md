@@ -9,7 +9,7 @@ La versione che corrisponde ai risultati della tesi è il tag `v1.0-tesi`.
 | Componente | Stato |
 |---|---|
 | Topologia Mininet (16 host, 6 switch) | funzionante |
-| Esperimento Scenario 2 (congestione + limitazione banda sorgente) | validato, 10 run per configurazione |
+| Esperimento Scenario 2 (congestione + rate-limit OpenFlow con meter, attivazione scriptata) | validato, 10 run per configurazione |
 | Monitor Ryu (`aware_monitor.py`) e enforcer REST (`aware_enforcer.py`) | implementati |
 | Classificatori XGBoost/RF su CIC-IDS-2017 | valutati solo offline, non integrati nel controller |
 | LSTM Sogei (dati sintetici) | addestrato offline, NRMSE 2,60% |
@@ -79,7 +79,7 @@ Per usare monitor o enforcer al posto di quello generico:
 
 ## Esperimento Scenario 2
 
-Con Ryu e la topologia attivi (terzo terminale, venv attivo):
+Con la topologia attiva e Ryu avviato con l'enforcer (`ryu-manager ryu.app.simple_switch_13 ryu_apps/aware_enforcer.py`, REST su 8080), in un terzo terminale con venv attivo:
 
     cd experiments
     python3 run_experiment.py check
@@ -87,7 +87,7 @@ Con Ryu e la topologia attivi (terzo terminale, venv attivo):
     python3 run_experiment.py awarenet 10 20
     python3 evaluate.py
 
-Un flood UDP da 80 Mbps (`api_gw`) satura il collegamento da 30 Mbps verso `db_fiscale`; si misura il ping da `app_730`. Nella configurazione awarenet la mitigazione limita la banda dell'host sorgente (tc, non OpenFlow). Non cancellare i qdisc su `s3-eth2`: il collo di bottiglia si ripristina solo riavviando la topologia. Una run è valida solo se collo di bottiglia, flood e (per awarenet) limite risultano applicati.
+Un flood UDP da 80 Mbps (`api_gw`) satura il collegamento da 30 Mbps verso `db_fiscale`; si misura il ping da `app_730`. Nella configurazione awarenet lo script chiede all'enforcer (POST /aware/ratelimit) di limitare a 10 Mbps il traffico di `api_gw`: il controller installa su `s6` un meter OpenFlow e la regola che lo applica. L'attivazione dopo 4 s è scriptata, non decisa dal sistema. Non cancellare i qdisc su `s3-eth2`: il collo di bottiglia si ripristina solo riavviando la topologia. Una run è valida solo se collo di bottiglia, flood e (per awarenet) limite risultano verificati (per awarenet: regola e meter presenti su s6, controllati con ovs-ofctl).
 
 ## Risultati (N=10 run valide per configurazione)
 
@@ -95,9 +95,9 @@ Mediana [Q1–Q3]:
 
 | Metrica | Baseline | Aware-Net |
 |---|---|---|
-| Latenza ping (ms) | 507.4 [416.5–606.3] | 2.27 [2.23–2.30] |
+| Latenza ping (ms) | 507.4 [416.5–606.3] | 2.23 [2.23–2.25] |
 | Packet loss (%) | 76.7 [61.7–79.2] | 0 |
-| Throughput flood ricevuto (Mbps) | 28.6 [26.3–29.0] | 13.85 [13.80–13.90] |
+| Throughput flood ricevuto (Mbps) | 28.6 [26.3–29.0] | 14.2 [14.2–14.2] |
 
 Mann-Whitney p < 0.001 su tutte le metriche. La latenza di baseline (~400–800 ms) dipende dalla profondità della coda del link shapato; la variabilità tra run è alta.
 
@@ -121,7 +121,7 @@ Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 808
 ## Limiti noti
 
 - Il classificatore non è integrato: le feature CICFlowMeter non corrispondono ai contatori OpenFlow.
-- La regola QoS dell'enforcer ha match generico e non differenzia i flussi.
-- LSTM Mininet: NRMSE 6,3% (baseline «ripeti l'ultimo valore»: 7,3%). Il carico è la velocità (byte/s) ricostruita dalle differenze dei contatori OpenFlow (`ml/features.py`). Il test set è quasi sempre a riposo e contiene un solo episodio di traffico: la capacità di anticipare i picchi non è dimostrata in modo statisticamente solido.
+- La regola QoS generica dell'enforcer non differenzia i flussi; la mitigazione di S2 usa il meter per sorgente (`/aware/ratelimit`), attivato dallo script e non dal sistema.
+- LSTM Mininet: NRMSE 6.3% contro 7.3% della baseline di persistenza (ripete l'ultimo valore); il test set ha un solo episodio di traffico, quindi il vantaggio non è statisticamente solido.
 - Un solo scenario di congestione validato; risultati ottenuti in emulazione.
 - La mitigazione dello Scenario 2 è applicata dallo script dell'esperimento, non decisa dal sistema.

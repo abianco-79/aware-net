@@ -12,12 +12,17 @@ Uso:
 
 Misura identica nei due bracci (stesso codice, stessi tempi):
   - flood UDP 80 Mbps da api_gw verso db_fiscale (collo di bottiglia: 30 Mbps su s3-eth2)
-  - dopo T_BEFORE_ACTION secondi: [solo awarenet] limitazione di banda dell'host api_gw
+  - dopo T_BEFORE_ACTION secondi: [solo awarenet] il controller Ryu installa su s6 (switch di
+    api_gw) un OpenFlow meter a LIMIT_KBPS con il flow che lo applica ai pacchetti con
+    ipv4_src = api_gw. La richiesta passa dall'API REST dell'enforcer (POST /aware/ratelimit).
   - dopo altri T_AFTER_ACTION secondi: ping da app_730 verso db_fiscale (RTT e perdita)
 
-NOTA: nessun comando tc / ovs-ofctl sugli switch. L'unica modifica allo stato di rete
-e' la classe htb 5:1 di api_gw-eth0 (solo awarenet), ripristinata a fine run.
-La mitigazione e' una limitazione di banda al bordo dell'host, NON un flusso OpenFlow.
+NOTA: nessun comando tc sull'host sorgente. Lo stato di rete cambia solo tramite
+l'API REST del controller; ovs-ofctl e' usato in sola lettura (dump-flows, meter-stats)
+per verificare che regola e meter siano installati e per contare i pacchetti scartati.
+A fine run la regola e il meter vengono rimossi (DELETE /aware/ratelimit).
+La DECISIONE di attivare la mitigazione e' scriptata (dopo T_BEFORE_ACTION secondi):
+non e' presa dal sistema.
 """
 import json
 import os
@@ -26,14 +31,20 @@ import statistics as st
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 
 DB_IP = "10.0.1.1"
 BOTTLENECK_IF = "s3-eth2"
 BOTTLENECK_MARK = "rate 30Mbit"
-API_IF = "api_gw-eth0"
+API_IP = "10.0.4.1"       # api_gw
+API_SW = "s6"             # switch di accesso di api_gw (dpid 6)
+API_DPID = 6
+REST = "http://127.0.0.1:8080"
 FLOOD_RATE = "80M"
-LIMIT = "10mbit"          # limite imposto ad api_gw nel braccio awarenet
+LIMIT_KBPS = 10000        # meter OpenFlow installato dal controller (braccio awarenet)
+LIMIT = "%d kbit/s (OpenFlow meter su %s)" % (LIMIT_KBPS, API_SW)
 T_BEFORE_ACTION = 4       # secondi di flood prima dell'azione
 T_AFTER_ACTION = 2        # secondi di assestamento dopo l'azione (anche nel baseline)
 PING_COUNT = 30
@@ -94,19 +105,52 @@ def bottleneck_ok():
     return (BOTTLENECK_MARK in out), out.strip()
 
 
-def api_class(pid_api):
-    """Ritorna (rate, ceil) della classe htb 5:1 di api_gw-eth0, o None."""
-    rc, out = ns(pid_api, ["tc", "class", "show", "dev", API_IF])
-    m = re.search(r"class htb 5:1\b.*?rate (\S+) ceil (\S+)", out)
-    return (m.group(1), m.group(2)) if m else None
+def rest(method, path, body=None, timeout=5):
+    """Chiamata all'API REST dell'enforcer Ryu. -> (status_http, json|None)."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(REST + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read().decode() or "null")
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except Exception:
+        return None, None
 
 
-def set_api_rate(pid_api, rate, ceil):
-    """Modifica la classe 5:1 e verifica rileggendola. True se applicata."""
-    ns(pid_api, ["tc", "class", "change", "dev", API_IF, "parent", "5:",
-                 "classid", "5:1", "htb", "rate", rate, "ceil", ceil])
-    now = api_class(pid_api)
-    return bool(now) and now[0].lower() == rate.lower()
+def switch_flows():
+    rc, out = sh(["sudo", "ovs-ofctl", "-O", "OpenFlow13", "dump-flows", API_SW])
+    return out
+
+
+def ratelimit_installed():
+    """True se su s6 c'e' il flow con ipv4_src=api_gw che applica il meter."""
+    return any(("nw_src=%s" % API_IP) in l and "meter:" in l
+               for l in switch_flows().splitlines())
+
+
+def meter_drops():
+    """Pacchetti scartati dalla banda del meter (da 'meter-stats'), o None."""
+    rc, out = sh(["sudo", "ovs-ofctl", "-O", "OpenFlow13", "meter-stats", API_SW])
+    m = re.search(r"packet_count:(\d+)", out)
+    return int(m.group(1)) if m else None
+
+
+def apply_limit():
+    """Chiede al controller il rate-limit su api_gw e verifica che sia installato."""
+    code, _ = rest("POST", "/aware/ratelimit",
+                   {"src_ip": API_IP, "rate_kbps": LIMIT_KBPS, "dpid": API_DPID,
+                    "confidence": 1.0, "reason": "esperimento_S2"})
+    time.sleep(0.5)
+    return code == 200 and ratelimit_installed()
+
+
+def clear_limit():
+    """Rimuove regola e meter; verifica che la regola sia sparita."""
+    rest("DELETE", "/aware/ratelimit", {"src_ip": API_IP, "dpid": API_DPID})
+    time.sleep(0.5)
+    return not ratelimit_installed()
 
 
 # ---------------------------------------------------------------- parser
@@ -134,9 +178,13 @@ def preflight(pids, need_api_class):
     checks = []
     ok, out = bottleneck_ok()
     checks.append(("collo di bottiglia %s a 30Mbit" % BOTTLENECK_IF, ok, out[:90]))
-    cls = api_class(pids["api"])
-    checks.append(("classe htb 5:1 su %s" % API_IF,
-                   (cls is not None) or not need_api_class, str(cls)))
+    if need_api_class:       # braccio awarenet: serve l'API REST con s6 connesso
+        code, st_ = rest("GET", "/aware/status")
+        sw = (st_ or {}).get("switches", [])
+        checks.append(("enforcer REST (8080) con switch s6 connesso",
+                       code == 200 and API_DPID in sw, "http=%s switches=%s" % (code, sw)))
+        checks.append(("nessun rate-limit residuo su %s" % API_SW,
+                       clear_limit(), ""))
     rc, out = ns(pids["730"], ["ping", "-c", "3", "-W", "2", DB_IP], timeout=20)
     replies, loss, avg = parse_ping(out)
     checks.append(("ping app_730 -> db_fiscale (Ryu connesso)",
@@ -153,7 +201,7 @@ def print_checks(checks):
 
 
 # ------------------------------------------------------------------ run
-def one_run(mode, i, pids, durata, orig):
+def one_run(mode, i, pids, durata):
     rec = {"run": i, "mode": mode, "durata_s": durata, "limit": None,
            "timestamp": datetime.now().isoformat(timespec="seconds")}
     b0, _ = bottleneck_ok()
@@ -167,7 +215,7 @@ def one_run(mode, i, pids, durata, orig):
     try:
         time.sleep(T_BEFORE_ACTION)
         if mode == "awarenet":
-            limit_ok = set_api_rate(pids["api"], LIMIT, LIMIT)
+            limit_ok = apply_limit()
             rec["limit"] = LIMIT
         time.sleep(T_AFTER_ACTION)
         rc, ping_txt = ns(pids["730"],
@@ -178,11 +226,14 @@ def one_run(mode, i, pids, durata, orig):
         except subprocess.TimeoutExpired:
             flood.kill()
             flood_txt = flood.communicate()[0] or ""
+        if mode == "awarenet":
+            rec["meter_drop_packets"] = meter_drops()   # prima di rimuovere il meter
     finally:
         if mode == "awarenet":
-            if not set_api_rate(pids["api"], orig[0], orig[1]):
-                die("Impossibile ripristinare la banda di api_gw (%s/%s). "
-                    "Riavvia la topologia." % orig)
+            if not clear_limit():
+                die("Impossibile rimuovere il rate-limit da %s: "
+                    "controlla con 'sudo ovs-ofctl -O OpenFlow13 dump-flows %s'."
+                    % (API_SW, API_SW))
         srv.kill()
         kill_iperf(pids)
     b1, _ = bottleneck_ok()
@@ -230,7 +281,6 @@ def main():
     if not allok:
         die("Preflight fallito: non lancio gli esperimenti.")
 
-    orig = api_class(pids["api"]) or ("100Mbit", "100Mbit")
     outdir = os.path.join(RESULTS, "s2_" + mode)
     if os.path.isdir(outdir) and any(f.startswith("run_") for f in os.listdir(outdir)):
         bak = outdir + ".old_" + datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -241,7 +291,7 @@ def main():
     print("\n== %s: %d run, flood %ds ==" % (mode, n_runs, durata))
     recs = []
     for i in range(1, n_runs + 1):
-        rec, ping_txt, flood_txt = one_run(mode, i, pids, durata, orig)
+        rec, ping_txt, flood_txt = one_run(mode, i, pids, durata)
         recs.append(rec)
         with open(os.path.join(outdir, "run_%02d.json" % i), "w") as f:
             json.dump(rec, f, indent=2)
@@ -259,6 +309,11 @@ def main():
     summary = {"mode": mode, "n_runs": n_runs, "n_valid": len(valid),
                "durata_s": durata, "flood_rate": FLOOD_RATE,
                "limit": LIMIT if mode == "awarenet" else None,
+               "meter_drop_packets_mean": (st.mean([r["meter_drop_packets"] for r in valid
+                                                    if r.get("meter_drop_packets") is not None])
+                                           if mode == "awarenet" and any(
+                                               r.get("meter_drop_packets") is not None
+                                               for r in valid) else None),
                "ping_avg_ms_mean": lat[0], "ping_avg_ms_std": lat[1],
                "ping_loss_pct_mean": los[0], "ping_loss_pct_std": los[1],
                "timestamp": datetime.now().isoformat(timespec="seconds")}
