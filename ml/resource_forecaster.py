@@ -29,7 +29,9 @@ SOGLIA_QOS    = 0.80      # se bw_util prevista > 80% → attiva QoS
 LOG_PATH      = os.path.expanduser('~/aware_net/results/forecaster_log.csv')
 
 os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
-RATE_MAX = joblib.load(META_PATH)['rate_max'] if os.path.exists(META_PATH) else 1.0
+if not os.path.exists(META_PATH):
+    raise SystemExit("ERRORE: ml/lstm_meta.pkl non trovato. Esegui prima: python3 ml/train_lstm.py")
+RATE_MAX = joblib.load(META_PATH)['rate_max']
 
 # ── Modello LSTM ──────────────────────────────────────────────────────
 class LSTMForecaster(nn.Module):

@@ -116,7 +116,7 @@ Comandi (venv attivo, dalla radice del repo):
     python3 ml/train_lstm.py                     # produce ml/lstm.pt, ml/lstm_scaler.pkl e ml/lstm_meta.pkl (NRMSE 6,3%)
     python3 ml/train_classifier.py cic           # classificatori su CIC-IDS-2017 (senza argomento usa UNSW-NB15)
 
-Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 8080) e `lstm.pt`; non è stato validato end-to-end.
+Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 8080) e i file prodotti da `ml/train_lstm.py` (`lstm.pt`, `lstm_scaler.pkl`, `lstm_meta.pkl`); non è stato validato end-to-end.
 
 ## Limiti noti
 
