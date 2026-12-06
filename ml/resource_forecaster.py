@@ -71,6 +71,26 @@ def get_latest_window():
         return None, None
     return ts[features].values[-W:], ts['bw_util'].values[-1]
 
+def send_qos(confidence, reason):
+    """Manda l'azione QoS preventiva al controller Ryu (POST /aware/qos)."""
+    try:
+        r = requests.post(f"{RYU_API}/qos",
+                          json={'priority': 80, 'reason': reason,
+                                'confidence': confidence},
+                          timeout=3)
+        return r.json()
+    except Exception as e:
+        return {'error': str(e)}
+
+
+def log_action(bw_current, bw_predicted, action, response):
+    """Aggiunge una riga al log del forecaster."""
+    response = str(response).replace(',', ';').replace('\n', ' ')
+    with open(LOG_PATH, 'a') as f:
+        f.write(f"{datetime.now().isoformat()},{bw_current:.4f},"
+                f"{bw_predicted:.4f},{action},{response}\n")
+
+
 def main():
     print("=" * 50)
     print("Aware-Net — Resource Forecaster")
