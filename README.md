@@ -129,22 +129,40 @@ Il forecaster (`ml/resource_forecaster.py`) richiede l'enforcer attivo (REST 808
 
 ## Rilevatore appreso e confronto con la soglia (S6)
 
-Il controller ha due rilevatori selezionabili: `POST /aware/autodetect {"enabled": true, "mode": "threshold" | "ml"}`.
-Quello appreso è un albero di decisione sui contatori di porta (`ml/port_detector.json`), eseguito in puro Python nel controller.
+Tre rilevatori nel controller (soglia sul carico, albero di decisione appreso, regola a mano) in cinque situazioni di traffico verso db_fiscale. 120 run in due serie.
 
-    python3 experiments/collect_port_data.py     # dati etichettati (~15 min) -> data/raw/port_samples.csv
-    python3 ml/train_port_detector.py            # -> ml/port_detector.json, results/port_detector_report.json
-    python3 experiments/run_s6.py                # S6: soglia contro albero, 60 run (~35 min) -> results/s6/
-    python3 experiments/run_s6.py summary
+Modalita' selezionabili: `POST /aware/autodetect {"enabled": true, "mode": "threshold" | "ml" | "rule"}`.
+Quella appresa e' un albero di decisione sui contatori di porta (`ml/port_detector.json`), eseguito in puro Python nel controller.
 
-| S6 (10 run per configurazione) | Soglia | Albero appreso |
-|---|---|---|
-| TCP legittimo limitato, solo TCP | 10/10 | 0/10 |
-| Banda TCP, solo TCP (Mbps) | 9.8 [9.3-10.3] | 28.7 [28.6-28.7] |
-| Banda TCP, flood più TCP (Mbps) | 7.9 [7.4-8.4] | 17.3 [16.5-18.1] |
-| Reazione, solo flood (s) | 1.43 [1.33-1.62] | 1.30 [1.12-1.47] |
-| Reazione, flood più TCP (s) | 1.60 [1.50-1.65] | 1.28 [1.04-1.39] |
+```bash
+python3 experiments/collect_port_data.py     # dati etichettati (~15 min) -> data/raw/port_samples.csv
+python3 ml/train_port_detector.py            # -> ml/port_detector.json, results/port_detector_report.json
+```
 
-Limiti: le etichette (flood = UDP >= 40 Mbps a senso unico) sono definite da noi; stesso testbed per addestramento e test;
-pacchetti/s e dimensione media escluse perché il TSO/GSO di Mininet li falsa; l'albero è di fatto la regola
-"alto volume a senso unico", che una regola scritta a mano potrebbe riprodurre (non provato).
+| Situazione | Soglia | Albero appreso | Regola a mano |
+|---|---|---|---|
+| (b) TCP legittimo, host limitato | 10/10 | 0/10 | 0/10 |
+| (c) flood + TCP, TCP limitato | 10/10 | 0/10 | 0/10 |
+| (d) UDP legittimo 50 Mbps, host limitato | 5/5 | 5/5 | 5/5 |
+| (e) flood con 2 Mbps di ritorno, non rilevato | 0/5 | 5/5 | 5/5 |
+| (a, c) api_gw limitato | 20/20 | 20/20 | 20/20 |
+| Banda TCP, solo TCP (Mbps) | 9.8 [9.3-10.3] | 28.7 [28.6-28.7] | 28.7 [28.6-28.7] |
+| Banda TCP, flood + TCP (Mbps) | 7.9 [7.4-8.4] | 17.3 [16.5-18.1] | 17.4 [16.6-17.8] |
+| Banda UDP legittimo (Mbps) | 11.6 [11.5-11.8] | 11.7 [11.7-11.9] | 11.8 [11.7-11.9] |
+| Reazione, solo flood (s) | 1.43 [1.33-1.62] | 1.30 [1.12-1.47] | 1.45 [1.31-1.60] |
+| Reazione, flood + TCP (s) | 1.60 [1.50-1.65] | 1.28 [1.04-1.39] | 1.40 [1.27-1.60] |
+| Reazione, flood con ritorno (s) | 1.51 [1.38-1.67] | - | - |
+
+Mediana [IC 95% bootstrap per le reazioni; min-max per la banda].
+
+Reazione mediana 1,3-1,6 s per tutti. L'albero equivale a una regola scritta a mano (rx >= 40 Mbps e tx < 0,1 Mbps), scritta dopo aver visto l'albero: non e' una prova indipendente. Nessun rilevatore domina: la soglia limita il TCP legittimo; albero e regola limitano un UDP legittimo unidirezionale e non vedono un flood con traffico di ritorno. Solo testbed Mininet; scenari ed etichette definiti da noi; (d) ed (e) hanno solo 5 run. Pacchetti/s e dimensione media dei pacchetti sono esclusi dalle feature perche' il TSO/GSO di Mininet li falsa. Etichetta di addestramento: flood = UDP >= 40 Mbps a senso unico.
+
+Riproduzione:
+
+```bash
+python3 experiments/run_s6.py          # prima serie (a, b, c; soglia e albero)
+python3 experiments/run_s6.py extra    # serie estesa (d, e, regola a mano)
+python3 experiments/run_s6.py summary  # tabella e p-value
+```
+
+Dati: `results/s6/s6_runs.csv` (120 run), `results/s6/s6_runs_part1.csv` (prima serie), `results/s6/s6_summary.json`.

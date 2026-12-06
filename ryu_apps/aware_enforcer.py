@@ -36,6 +36,9 @@ DET_RELEASE_HOLD = 6           # ... per 6 campioni consecutivi (3 s)
 ML_MODEL_PATH = os.path.expanduser('~/aware_net/ml/port_detector.json')
 ML_P_THRESHOLD = 0.5           # probabilita' minima di "flood" per contare un campione
 ML_CONSECUTIVE = 2             # campioni consecutivi sopra soglia prima di agire
+# regola scritta a mano (modalita' 'rule'): stesso criterio dell'albero con numeri tondi
+RULE_RX_MBPS = 40.0            # alto volume in ingresso
+RULE_TX_MBPS = 0.1             # e quasi niente di ritorno
 FEATURES = ['rx_mbps', 'tx_mbps', 'rx_kpps', 'ack_ratio', 'avg_pkt_b', 'd_rx_mbps']
 
 class AwareEnforcer(app_manager.RyuApp):
@@ -206,6 +209,8 @@ class AwareEnforcer(app_manager.RyuApp):
                 self._release_check()
                 if self.det_mode == 'ml':
                     self._evaluate_ml()
+                elif self.det_mode == 'rule':
+                    self._evaluate_rule()
                 else:
                     self._evaluate_threshold()
             except Exception:
@@ -260,18 +265,27 @@ class AwareEnforcer(app_manager.RyuApp):
     def _evaluate_ml(self):
         if not self.ml:
             return
+        self._evaluate_ports(lambda f: self.ml_predict(f), "auto-ml: p(flood)=%.2f, rx=%.1f Mbps")
+
+    def _evaluate_rule(self):
+        """Regola scritta a mano: rx >= RULE_RX_MBPS e tx < RULE_TX_MBPS (punteggio 1.0 o 0.0)."""
+        self._evaluate_ports(
+            lambda f: 1.0 if (f['rx_mbps'] >= RULE_RX_MBPS and f['tx_mbps'] < RULE_TX_MBPS) else 0.0,
+            "auto-regola: punteggio=%.2f, rx=%.1f Mbps")
+
+    def _evaluate_ports(self, score_fn, reason_fmt):
         now = time.time()
         for key, ip in self._edge_ports().items():
             r = self._prate.get(key)
             if not r or now - r[2] > 4 * DET_POLL_S or ip in self.mitigations:
                 self.ml_consec.pop(key, None)
                 continue
-            p = self.ml_predict(self.port_features(key))
+            p = score_fn(self.port_features(key))
             self.ml_consec[key] = self.ml_consec.get(key, 0) + 1 if p >= ML_P_THRESHOLD else 0
             if self.ml_consec[key] >= ML_CONSECUTIVE:
                 tx = self._protected_tx()
                 self.rate_limit_ip(ip, DET_LIMIT_KBPS, dpid=key[0], confidence=p,
-                                   reason="auto-ml: p(flood)=%.2f, rx=%.1f Mbps" % (p, r[0] / 1e6))
+                                   reason=reason_fmt % (p, r[0] / 1e6))
                 self.mitigations[ip] = {'dpid': key[0], 'port': key[1], 'below': 0}
                 self._event('detect', ip, key[0], key[1], tx, r[0], now, p=p)
                 self.ml_consec[key] = 0
@@ -284,8 +298,8 @@ class AwareEnforcer(app_manager.RyuApp):
 
     def set_autodetect(self, enabled, reset=False, mode=None, poll=None):
         if mode is not None:
-            if mode not in ('threshold', 'ml'):
-                raise ValueError("mode deve essere 'threshold' o 'ml'")
+            if mode not in ('threshold', 'ml', 'rule'):
+                raise ValueError("mode deve essere 'threshold', 'ml' o 'rule'")
             if mode == 'ml':
                 self.load_model()
             self.det_mode = mode

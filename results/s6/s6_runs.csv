@@ -1,61 +1,121 @@
-detector,scenario,run,valid,reason,detected_ips,n_detect,false_positive,flood_detected,reaction_s,p_at_detection,tcp_goodput_mbps,flood_sent_mbps
-threshold,flood_plus_tcp,1,1,,10.0.4.1 10.0.1.2,2,1,1,1.63,,7.81,80.0
-threshold,flood_only,1,1,,10.0.4.1,1,0,1,1.63,,,80.0
-threshold,benign_tcp,1,1,,10.0.1.2,1,1,,,,9.8,
-ml,flood_plus_tcp,1,1,,10.0.4.1,1,0,1,1.04,1.0,17.28,80.0
-ml,benign_tcp,1,1,,,0,0,,,,28.65,
-ml,flood_only,1,1,,10.0.4.1,1,0,1,1.34,1.0,,80.0
-ml,flood_plus_tcp,2,1,,10.0.4.1,1,0,1,1.34,1.0,17.78,80.0
-threshold,flood_only,2,1,,10.0.4.1,1,0,1,1.81,,,80.0
-threshold,flood_plus_tcp,2,1,,10.0.4.1 10.0.1.2,2,1,1,1.81,,7.55,80.0
-ml,flood_only,2,1,,10.0.4.1,1,0,1,1.21,1.0,,80.0
-ml,benign_tcp,2,1,,,0,0,,,,28.65,
-threshold,benign_tcp,2,1,,10.0.1.2,1,1,,,,9.44,
-threshold,benign_tcp,3,1,,10.0.1.2,1,1,,,,9.54,
-ml,benign_tcp,3,1,,,0,0,,,,28.61,
-ml,flood_plus_tcp,3,1,,10.0.4.1,1,0,1,1.28,1.0,16.73,80.0
-threshold,flood_plus_tcp,3,1,,10.0.4.1 10.0.1.2,2,1,1,1.6,,7.7,80.0
-ml,flood_only,3,1,,10.0.4.1,1,0,1,1.03,1.0,,80.0
-threshold,flood_only,3,1,,10.0.4.1,1,0,1,1.62,,,80.0
-threshold,flood_plus_tcp,4,1,,10.0.4.1 10.0.1.2,2,1,1,1.6,,8.39,80.0
-ml,flood_plus_tcp,4,1,,10.0.4.1,1,0,1,1.4,1.0,17.73,80.0
-threshold,benign_tcp,4,1,,10.0.1.2,1,1,,,,9.96,
-ml,flood_only,4,1,,10.0.4.1,1,0,1,1.26,1.0,,80.0
-threshold,flood_only,4,1,,10.0.4.1,1,0,1,1.27,,,80.0
-ml,benign_tcp,4,1,,,0,0,,,,28.66,
-threshold,benign_tcp,5,1,,10.0.1.2,1,1,,,,9.33,
-threshold,flood_plus_tcp,5,1,,10.0.4.1 10.0.1.2,2,1,1,1.61,,7.97,80.0
-ml,flood_only,5,1,,10.0.4.1,1,0,1,1.02,1.0,,80.0
-ml,flood_plus_tcp,5,1,,10.0.4.1,1,0,1,1.03,1.0,18.06,80.0
-threshold,flood_only,5,1,,10.0.4.1,1,0,1,1.26,,,80.0
-ml,benign_tcp,5,1,,,0,0,,,,28.66,
-ml,flood_only,6,1,,10.0.4.1,1,0,1,1.6,1.0,,80.0
-threshold,flood_plus_tcp,6,1,,10.0.4.1 10.0.1.2,2,1,1,1.6,,7.39,80.0
-ml,benign_tcp,6,1,,,0,0,,,,28.67,
-threshold,flood_only,6,1,,10.0.4.1,1,0,1,1.37,,,80.0
-ml,flood_plus_tcp,6,1,,10.0.4.1,1,0,1,1.39,1.0,16.61,80.0
-threshold,benign_tcp,6,1,,10.0.1.2,1,1,,,,9.8,
-ml,flood_plus_tcp,7,1,,10.0.4.1,1,0,1,1.03,1.0,16.47,80.0
-threshold,flood_only,7,1,,10.0.4.1,1,0,1,1.33,,,80.0
-threshold,flood_plus_tcp,7,1,,10.0.4.1 10.0.1.2,2,1,1,1.35,,8.12,80.0
-threshold,benign_tcp,7,1,,10.0.1.2,1,1,,,,9.38,
-ml,benign_tcp,7,1,,,0,0,,,,28.65,
-ml,flood_only,7,1,,10.0.4.1,1,0,1,1.15,1.0,,80.0
-threshold,benign_tcp,8,1,,10.0.1.2,1,1,,,,10.27,
-ml,benign_tcp,8,1,,,0,0,,,,28.67,
-threshold,flood_only,8,1,,10.0.4.1,1,0,1,1.57,,,80.0
-ml,flood_only,8,1,,10.0.4.1,1,0,1,1.56,1.0,,80.0
-threshold,flood_plus_tcp,8,1,,10.0.4.1 10.0.1.2,2,1,1,1.57,,7.6,80.0
-ml,flood_plus_tcp,8,1,,10.0.4.1,1,0,1,1.58,1.0,17.12,80.0
-threshold,benign_tcp,9,1,,10.0.1.2,1,1,,,,9.91,
-threshold,flood_only,9,1,,10.0.4.1,1,0,1,1.45,,,80.0
-ml,benign_tcp,9,1,,,0,0,,,,28.66,
-ml,flood_plus_tcp,9,1,,10.0.4.1,1,0,1,1.28,1.0,17.76,80.0
-threshold,flood_plus_tcp,9,1,,10.0.4.1 10.0.1.2,2,1,1,1.4,,8.12,80.0
-ml,flood_only,9,1,,10.0.4.1,1,0,1,1.37,1.0,,80.0
-ml,flood_only,10,1,,10.0.4.1,1,0,1,1.39,1.0,,80.0
-threshold,benign_tcp,10,1,,10.0.1.2,1,1,,,,9.75,
-threshold,flood_only,10,1,,10.0.4.1,1,0,1,1.41,,,80.0
-ml,benign_tcp,10,1,,,0,0,,,,28.64,
-threshold,flood_plus_tcp,10,1,,10.0.4.1 10.0.1.2,2,1,1,1.69,,7.92,80.0
-ml,flood_plus_tcp,10,1,,10.0.4.1,1,0,1,1.11,1.0,17.37,80.0
+detector,scenario,run,valid,reason,detected_ips,n_detect,false_positive,flood_detected,reaction_s,p_at_detection,tcp_goodput_mbps,flood_sent_mbps,udp_goodput_mbps
+threshold,flood_plus_tcp,1,1,,10.0.4.1 10.0.1.2,2,1,1,1.63,,7.81,80.0,
+threshold,flood_only,1,1,,10.0.4.1,1,0,1,1.63,,,80.0,
+threshold,benign_tcp,1,1,,10.0.1.2,1,1,,,,9.8,,
+ml,flood_plus_tcp,1,1,,10.0.4.1,1,0,1,1.04,1.0,17.28,80.0,
+ml,benign_tcp,1,1,,,0,0,,,,28.65,,
+ml,flood_only,1,1,,10.0.4.1,1,0,1,1.34,1.0,,80.0,
+ml,flood_plus_tcp,2,1,,10.0.4.1,1,0,1,1.34,1.0,17.78,80.0,
+threshold,flood_only,2,1,,10.0.4.1,1,0,1,1.81,,,80.0,
+threshold,flood_plus_tcp,2,1,,10.0.4.1 10.0.1.2,2,1,1,1.81,,7.55,80.0,
+ml,flood_only,2,1,,10.0.4.1,1,0,1,1.21,1.0,,80.0,
+ml,benign_tcp,2,1,,,0,0,,,,28.65,,
+threshold,benign_tcp,2,1,,10.0.1.2,1,1,,,,9.44,,
+threshold,benign_tcp,3,1,,10.0.1.2,1,1,,,,9.54,,
+ml,benign_tcp,3,1,,,0,0,,,,28.61,,
+ml,flood_plus_tcp,3,1,,10.0.4.1,1,0,1,1.28,1.0,16.73,80.0,
+threshold,flood_plus_tcp,3,1,,10.0.4.1 10.0.1.2,2,1,1,1.6,,7.7,80.0,
+ml,flood_only,3,1,,10.0.4.1,1,0,1,1.03,1.0,,80.0,
+threshold,flood_only,3,1,,10.0.4.1,1,0,1,1.62,,,80.0,
+threshold,flood_plus_tcp,4,1,,10.0.4.1 10.0.1.2,2,1,1,1.6,,8.39,80.0,
+ml,flood_plus_tcp,4,1,,10.0.4.1,1,0,1,1.4,1.0,17.73,80.0,
+threshold,benign_tcp,4,1,,10.0.1.2,1,1,,,,9.96,,
+ml,flood_only,4,1,,10.0.4.1,1,0,1,1.26,1.0,,80.0,
+threshold,flood_only,4,1,,10.0.4.1,1,0,1,1.27,,,80.0,
+ml,benign_tcp,4,1,,,0,0,,,,28.66,,
+threshold,benign_tcp,5,1,,10.0.1.2,1,1,,,,9.33,,
+threshold,flood_plus_tcp,5,1,,10.0.4.1 10.0.1.2,2,1,1,1.61,,7.97,80.0,
+ml,flood_only,5,1,,10.0.4.1,1,0,1,1.02,1.0,,80.0,
+ml,flood_plus_tcp,5,1,,10.0.4.1,1,0,1,1.03,1.0,18.06,80.0,
+threshold,flood_only,5,1,,10.0.4.1,1,0,1,1.26,,,80.0,
+ml,benign_tcp,5,1,,,0,0,,,,28.66,,
+ml,flood_only,6,1,,10.0.4.1,1,0,1,1.6,1.0,,80.0,
+threshold,flood_plus_tcp,6,1,,10.0.4.1 10.0.1.2,2,1,1,1.6,,7.39,80.0,
+ml,benign_tcp,6,1,,,0,0,,,,28.67,,
+threshold,flood_only,6,1,,10.0.4.1,1,0,1,1.37,,,80.0,
+ml,flood_plus_tcp,6,1,,10.0.4.1,1,0,1,1.39,1.0,16.61,80.0,
+threshold,benign_tcp,6,1,,10.0.1.2,1,1,,,,9.8,,
+ml,flood_plus_tcp,7,1,,10.0.4.1,1,0,1,1.03,1.0,16.47,80.0,
+threshold,flood_only,7,1,,10.0.4.1,1,0,1,1.33,,,80.0,
+threshold,flood_plus_tcp,7,1,,10.0.4.1 10.0.1.2,2,1,1,1.35,,8.12,80.0,
+threshold,benign_tcp,7,1,,10.0.1.2,1,1,,,,9.38,,
+ml,benign_tcp,7,1,,,0,0,,,,28.65,,
+ml,flood_only,7,1,,10.0.4.1,1,0,1,1.15,1.0,,80.0,
+threshold,benign_tcp,8,1,,10.0.1.2,1,1,,,,10.27,,
+ml,benign_tcp,8,1,,,0,0,,,,28.67,,
+threshold,flood_only,8,1,,10.0.4.1,1,0,1,1.57,,,80.0,
+ml,flood_only,8,1,,10.0.4.1,1,0,1,1.56,1.0,,80.0,
+threshold,flood_plus_tcp,8,1,,10.0.4.1 10.0.1.2,2,1,1,1.57,,7.6,80.0,
+ml,flood_plus_tcp,8,1,,10.0.4.1,1,0,1,1.58,1.0,17.12,80.0,
+threshold,benign_tcp,9,1,,10.0.1.2,1,1,,,,9.91,,
+threshold,flood_only,9,1,,10.0.4.1,1,0,1,1.45,,,80.0,
+ml,benign_tcp,9,1,,,0,0,,,,28.66,,
+ml,flood_plus_tcp,9,1,,10.0.4.1,1,0,1,1.28,1.0,17.76,80.0,
+threshold,flood_plus_tcp,9,1,,10.0.4.1 10.0.1.2,2,1,1,1.4,,8.12,80.0,
+ml,flood_only,9,1,,10.0.4.1,1,0,1,1.37,1.0,,80.0,
+ml,flood_only,10,1,,10.0.4.1,1,0,1,1.39,1.0,,80.0,
+threshold,benign_tcp,10,1,,10.0.1.2,1,1,,,,9.75,,
+threshold,flood_only,10,1,,10.0.4.1,1,0,1,1.41,,,80.0,
+ml,benign_tcp,10,1,,,0,0,,,,28.64,,
+threshold,flood_plus_tcp,10,1,,10.0.4.1 10.0.1.2,2,1,1,1.69,,7.92,80.0,
+ml,flood_plus_tcp,10,1,,10.0.4.1,1,0,1,1.11,1.0,17.37,80.0,
+rule,benign_udp,1,1,,10.0.1.2,1,1,,,,,,11.66
+rule,benign_tcp,1,1,,,0,0,,,,28.66,,
+rule,flood_plus_tcp,1,1,,10.0.4.1,1,0,1,1.19,1.0,17.8,80.0,
+threshold,flood_bidir,1,1,,10.0.4.1,1,0,1,1.38,,,80.0,
+ml,benign_udp,1,1,,10.0.1.2,1,1,,,,,,11.65
+rule,flood_bidir,1,1,,,0,0,0,,,,80.0,
+ml,flood_bidir,1,1,,,0,0,0,,,,80.0,
+rule,flood_only,1,1,,10.0.4.1,1,0,1,1.29,1.0,,80.0,
+threshold,benign_udp,1,1,,10.0.1.2,1,1,,,,,,11.57
+rule,flood_plus_tcp,2,1,,10.0.4.1,1,0,1,1.34,1.0,16.99,80.0,
+rule,flood_bidir,2,1,,,0,0,0,,,,80.0,
+rule,benign_udp,2,1,,10.0.1.2,1,1,,,,,,11.81
+ml,benign_udp,2,1,,10.0.1.2,1,1,,,,,,11.86
+rule,benign_tcp,2,1,,,0,0,,,,28.66,,
+rule,flood_only,2,1,,10.0.4.1,1,0,1,1.39,1.0,,80.0,
+threshold,benign_udp,2,1,,10.0.1.2,1,1,,,,,,11.68
+ml,flood_bidir,2,1,,,0,0,0,,,,80.0,
+threshold,flood_bidir,2,1,,10.0.4.1,1,0,1,1.67,,,80.0,
+rule,benign_tcp,3,1,,,0,0,,,,28.66,,
+ml,benign_udp,3,1,,10.0.1.2,1,1,,,,,,11.68
+ml,flood_bidir,3,1,,,0,0,0,,,,80.0,
+threshold,benign_udp,3,1,,10.0.1.2,1,1,,,,,,11.64
+rule,flood_plus_tcp,3,1,,10.0.4.1,1,0,1,1.4,1.0,17.68,80.0,
+rule,flood_bidir,3,1,,,0,0,0,,,,80.0,
+rule,benign_udp,3,1,,10.0.1.2,1,1,,,,,,11.71
+rule,flood_only,3,1,,10.0.4.1,1,0,1,1.59,1.0,,80.0,
+threshold,flood_bidir,3,1,,10.0.4.1,1,0,1,1.59,,,80.0,
+rule,flood_plus_tcp,4,1,,10.0.4.1,1,0,1,1.6,1.0,17.48,80.0,
+ml,benign_udp,4,1,,10.0.1.2,1,1,,,,,,11.72
+rule,flood_only,4,1,,10.0.4.1,1,0,1,1.6,1.0,,80.0,
+rule,benign_udp,4,1,,10.0.1.2,1,1,,,,,,11.81
+threshold,benign_udp,4,1,,10.0.1.2,1,1,,,,,,11.8
+rule,flood_bidir,4,1,,,0,0,0,,,,80.0,
+rule,benign_tcp,4,1,,,0,0,,,,28.67,,
+threshold,flood_bidir,4,1,,10.0.4.1,1,0,1,1.44,,,80.0,
+ml,flood_bidir,4,1,,,0,0,0,,,,80.0,
+rule,flood_plus_tcp,5,1,,10.0.4.1,1,0,1,1.09,1.0,17.37,80.0,
+rule,flood_bidir,5,1,,,0,0,0,,,,80.0,
+threshold,benign_udp,5,1,,10.0.1.2,1,1,,,,,,11.52
+rule,flood_only,5,1,,10.0.4.1,1,0,1,1.31,1.0,,80.0,
+rule,benign_tcp,5,1,,,0,0,,,,28.66,,
+threshold,flood_bidir,5,1,,10.0.4.1,1,0,1,1.51,,,80.0,
+ml,benign_udp,5,1,,10.0.1.2,1,1,,,,,,11.67
+ml,flood_bidir,5,1,,,0,0,0,,,,80.0,
+rule,benign_udp,5,1,,10.0.1.2,1,1,,,,,,11.92
+rule,benign_tcp,6,1,,,0,0,,,,28.66,,
+rule,flood_plus_tcp,6,1,,10.0.4.1,1,0,1,1.45,1.0,16.64,80.0,
+rule,flood_only,6,1,,10.0.4.1,1,0,1,1.38,1.0,,80.0,
+rule,flood_plus_tcp,7,1,,10.0.4.1,1,0,1,1.4,1.0,17.68,80.0,
+rule,flood_only,7,1,,10.0.4.1,1,0,1,1.27,1.0,,80.0,
+rule,benign_tcp,7,1,,,0,0,,,,28.65,,
+rule,flood_plus_tcp,8,1,,10.0.4.1,1,0,1,1.61,1.0,17.48,80.0,
+rule,flood_only,8,1,,10.0.4.1,1,0,1,1.58,1.0,,80.0,
+rule,benign_tcp,8,1,,,0,0,,,,28.66,,
+rule,flood_plus_tcp,9,1,,10.0.4.1,1,0,1,1.3,1.0,16.92,80.0,
+rule,flood_only,9,1,,10.0.4.1,1,0,1,1.51,1.0,,80.0,
+rule,benign_tcp,9,1,,,0,0,,,,28.66,,
+rule,benign_tcp,10,1,,,0,0,,,,28.66,,
+rule,flood_only,10,1,,10.0.4.1,1,0,1,1.61,1.0,,80.0,
+rule,flood_plus_tcp,10,1,,10.0.4.1,1,0,1,1.62,1.0,16.95,80.0,

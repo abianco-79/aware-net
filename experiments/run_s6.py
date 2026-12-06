@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-run_s6.py - Esperimento S6: rilevatore a soglia vs rilevatore appreso (albero) nel controller Ryu
+run_s6.py - Esperimento S6: rilevatori nel controller Ryu a confronto (soglia, albero appreso, regola a mano)
 
-Scenari (20 s di traffico verso db_fiscale, il cui link e' da 30 Mbps):
-  flood_only      flood UDP 80 Mbps da api_gw                       -> va limitato api_gw
-  benign_tcp      TCP legittimo a piena velocita' da app_730        -> NON va limitato nessuno
-  flood_plus_tcp  flood UDP 80 Mbps da api_gw + TCP da app_730      -> va limitato api_gw, non app_730
-Rilevatori: 'threshold' (soglia sul tx della porta protetta) e 'ml' (albero sui contatori di porta).
-In ogni run il controller agisce da solo; lo script misura soltanto (eventi del controller, throughput iperf3).
+Rilevatori: 'threshold' (soglia sul tx della porta protetta), 'ml' (albero sui contatori di porta),
+            'rule' (regola scritta a mano: rx >= 40 Mbps e tx < 0,1 Mbps, stesso criterio dell'albero).
+Situazioni (20 s di traffico verso db_fiscale, il cui link e' da 30 Mbps):
+  flood_only      flood UDP 80 Mbps da api_gw                           -> va limitato api_gw
+  benign_tcp      TCP legittimo a piena velocita' da app_730             -> NON va limitato nessuno
+  flood_plus_tcp  flood da api_gw + TCP legittimo da app_730             -> va limitato api_gw, non app_730
+  benign_udp      UDP legittimo unidirezionale a 50 Mbps da app_730      -> NON va limitato nessuno
+  flood_bidir     flood da api_gw + 2 Mbps UDP di ritorno (db -> api_gw)  -> va limitato api_gw
+In ogni run il controller agisce da solo; lo script misura soltanto.
 
 Prerequisiti: Ryu con ryu_apps/aware_enforcer.py (+ simple_switch_13), Mininet attivo, pingall fatto,
-              ml/port_detector.json presente.
-Uso:  python3 experiments/run_s6.py quick     (1 run per configurazione)
-      python3 experiments/run_s6.py           (10 run per configurazione, circa 30 minuti)
-      python3 experiments/run_s6.py summary   (ricalcola la sintesi dai risultati gia' raccolti)
+              ml/port_detector.json presente (per il rilevatore 'ml').
+Uso:  python3 experiments/run_s6.py                # prima serie: soglia e albero, 3 situazioni, 10 run (~30 min)
+      python3 experiments/run_s6.py extra          # serie aggiuntiva (regola; udp legittimo; flood bidirezionale)
+      python3 experiments/run_s6.py extra quick    # prova rapida della serie aggiuntiva (1 run, file separato)
+      python3 experiments/run_s6.py summary        # sintesi e test dai risultati raccolti
+La prima serie rifiuta di sovrascrivere un CSV esistente; 'extra' aggiunge righe al CSV senza toccare le esistenti
+(prima ne salva una copia in s6_runs_part1.csv).
 Output: results/s6/s6_runs.csv, results/s6/s6_summary.json
 """
 import csv
@@ -22,6 +28,7 @@ import json
 import os
 import random
 import re
+import shutil
 import statistics as st
 import sys
 import time
@@ -30,19 +37,26 @@ import run_experiment as R
 from run_experiment import die, ns, ns_popen, host_pid, rest, bottleneck_ok
 
 N_RUNS = 10
+N_EXTRA_NEW = 5             # run per rilevatore nelle due situazioni nuove
 DUR = 20                    # secondi di traffico per run
 T_IDLE = 3.0                # secondi di quiete dopo il reset del detector (servono campioni di porta)
 PAUSE = 5
 FLOOD = "80M"
+UDP_LEGIT = "50M"
+REVERSE = "2M"
 DB_IP = R.DB_IP
 API_IP = R.API_IP
 OUT_DIR = os.path.join(R.RESULTS, "s6")
 CSV_PATH = os.path.join(OUT_DIR, "s6_runs.csv")
 SUMMARY = os.path.join(OUT_DIR, "s6_summary.json")
 FIELDS = ["detector", "scenario", "run", "valid", "reason", "detected_ips", "n_detect", "false_positive",
-          "flood_detected", "reaction_s", "p_at_detection", "tcp_goodput_mbps", "flood_sent_mbps"]
-SCENARIOS = ["flood_only", "benign_tcp", "flood_plus_tcp"]
-DETECTORS = ["threshold", "ml"]
+          "flood_detected", "reaction_s", "p_at_detection", "tcp_goodput_mbps", "flood_sent_mbps",
+          "udp_goodput_mbps"]
+SCENARIOS = ["flood_only", "benign_tcp", "flood_plus_tcp", "benign_udp", "flood_bidir"]
+DETECTORS = ["threshold", "ml", "rule"]
+FLOOD_SC = ("flood_only", "flood_plus_tcp", "flood_bidir")
+TCP_SC = ("benign_tcp", "flood_plus_tcp")
+BENIGN_SC = ("benign_tcp", "benign_udp")
 
 
 def set_detector(enabled, mode, reset=True):
@@ -52,7 +66,7 @@ def set_detector(enabled, mode, reset=True):
 
 def residual_meter_rules():
     n = 0
-    for sw in ("s1", "s2", "s6", "s4", "s5", "s6"):
+    for sw in ("s1", "s2", "s3", "s4", "s5", "s6"):
         rc, out = R.sh(["sudo", "ovs-ofctl", "-O", "OpenFlow13", "dump-flows", sw])
         n += sum(1 for l in out.splitlines() if "meter:" in l)
     return n
@@ -71,7 +85,6 @@ def parse_iperf(out):
 def one_run(detector, scenario, run, pids):
     row = {k: "" for k in FIELDS}
     row.update(detector=detector, scenario=scenario, run=run, valid=0)
-    # stato pulito: nessuna regola con meter, detector azzerato e attivo nel modo voluto
     if not set_detector(True, detector, reset=True):
         row["reason"] = "REST autodetect non risponde (modello mancante?)"
         return row
@@ -88,40 +101,58 @@ def one_run(detector, scenario, run, pids):
     for k in ("db", "api", "730"):
         ns(pids[k], ["pkill", "-9", "iperf3"])
     procs = {}
-    flood = scenario in ("flood_only", "flood_plus_tcp")
-    tcp = scenario in ("benign_tcp", "flood_plus_tcp")
+    flood = scenario in FLOOD_SC
+    tcp = scenario in TCP_SC
+    udp = scenario == "benign_udp"
     if flood:
         procs["sU"] = ns_popen(pids["db"], ["iperf3", "-s", "-1", "-p", "5301"], capture=False)
     if tcp:
         procs["sT"] = ns_popen(pids["db"], ["iperf3", "-s", "-1", "-p", "5302"], capture=False)
+    if udp:
+        procs["sL"] = ns_popen(pids["db"], ["iperf3", "-s", "-1", "-p", "5304"], capture=False)
+    if scenario == "flood_bidir":
+        procs["sR"] = ns_popen(pids["api"], ["iperf3", "-s", "-1", "-p", "5303"], capture=False)
     time.sleep(0.8)
     t0 = time.time()
     if flood:
         procs["cU"] = ns_popen(pids["api"], ["iperf3", "-c", DB_IP, "-p", "5301", "-u", "-b", FLOOD,
                                              "-t", str(DUR), "-J"])
+    if scenario == "flood_bidir":
+        procs["cR"] = ns_popen(pids["db"], ["iperf3", "-c", API_IP, "-p", "5303", "-u", "-b", REVERSE,
+                                            "-t", str(DUR)], capture=False)
     if tcp:
         procs["cT"] = ns_popen(pids["730"], ["iperf3", "-c", DB_IP, "-p", "5302", "-t", str(DUR), "-J"])
+    if udp:
+        procs["cL"] = ns_popen(pids["730"], ["iperf3", "-c", DB_IP, "-p", "5304", "-u", "-b", UDP_LEGIT,
+                                             "-t", str(DUR), "-J"])
     out = {}
-    for k in ("cU", "cT"):
+    for k in ("cU", "cT", "cL"):
         if k in procs:
             try:
                 out[k], _ = procs[k].communicate(timeout=DUR + 20)
             except Exception:
                 procs[k].kill()
                 out[k] = ""
+    if "cR" in procs:
+        try:
+            procs["cR"].wait(timeout=DUR + 20)
+        except Exception:
+            procs["cR"].kill()
     st_ = R.detector_state() or {}
     events = [e for e in st_.get("events", []) if e.get("kind") == "detect"]
     set_detector(False, detector, reset=True)          # rimuove regole e meter
     for k in ("db", "api", "730"):
         ns(pids[k], ["pkill", "-9", "iperf3"])
-    # --- misure
     ips = []
     for e in events:
         if e["ip"] not in ips:
             ips.append(e["ip"])
     row["detected_ips"] = " ".join(ips)
     row["n_detect"] = len(events)
-    row["false_positive"] = int(any(ip != API_IP for ip in ips))
+    if scenario in BENIGN_SC:
+        row["false_positive"] = int(bool(ips))
+    else:
+        row["false_positive"] = int(any(ip != API_IP for ip in ips))
     if flood:
         j = parse_iperf(out.get("cU", ""))
         if not j or "end" not in j:
@@ -142,6 +173,16 @@ def one_run(detector, scenario, run, pids):
             row["reason"] = "iperf3 TCP senza risultato"
             return row
         row["tcp_goodput_mbps"] = round(j["end"]["sum_received"]["bits_per_second"] / 1e6, 2)
+    if udp:
+        j = parse_iperf(out.get("cL", ""))
+        if not j or "end" not in j:
+            row["reason"] = "iperf3 UDP legittimo senza risultato"
+            return row
+        s_ = j["end"]["sum"]
+        if s_["bits_per_second"] / 1e6 < 40:
+            row["reason"] = "UDP legittimo non generato (%.1f Mbps)" % (s_["bits_per_second"] / 1e6)
+            return row
+        row["udp_goodput_mbps"] = round(s_["bits_per_second"] * (1 - s_.get("lost_percent", 0) / 100.0) / 1e6, 2)
     row["valid"] = 1
     return row
 
@@ -152,122 +193,154 @@ def bootstrap_ci(xs, n=2000, seed=1):
     return meds[int(0.025 * n)], meds[int(0.975 * n) - 1]
 
 
+def _vals(rows, det, sc, col):
+    return [float(r[col]) for r in rows if r["detector"] == det and r["scenario"] == sc
+            and r["valid"] == "1" and r.get(col, "") != ""]
+
+
 def summarize():
     if not os.path.exists(CSV_PATH):
         die("Nessun risultato in %s" % CSV_PATH)
     rows = list(csv.DictReader(open(CSV_PATH)))
     out = {}
-    print("\n%-10s %-15s %5s %12s %12s %20s %18s" % ("detector", "scenario", "run", "falsi_pos", "flood_ok",
-                                                      "reazione_s mediana", "TCP goodput Mbps"))
-    for det in DETECTORS:
-        for sc in SCENARIOS:
+    print("\n%-10s %-15s %5s %10s %10s %20s %18s" % ("detector", "situazione", "run", "falsi_pos", "flood_ok",
+                                                      "reazione_s mediana", "goodput Mbps"))
+    for sc in SCENARIOS:
+        for det in DETECTORS:
             rs = [r for r in rows if r["detector"] == det and r["scenario"] == sc and r["valid"] == "1"]
             if not rs:
                 continue
             d = {"n_valid": len(rs), "false_positive": sum(int(r["false_positive"]) for r in rs)}
-            s = "%d/%d" % (d["false_positive"], len(rs))
+            fp = "%d/%d" % (d["false_positive"], len(rs))
             fl = "-"
-            if sc != "benign_tcp":
+            if sc in FLOOD_SC:
                 d["flood_detected"] = sum(int(r["flood_detected"] or 0) for r in rs)
                 fl = "%d/%d" % (d["flood_detected"], len(rs))
-                rt = [float(r["reaction_s"]) for r in rs if r["reaction_s"] != ""]
+                rt = _vals(rows, det, sc, "reaction_s")
                 if rt:
                     lo, hi = bootstrap_ci(rt)
                     d["reaction_median_s"], d["reaction_ci95"] = st.median(rt), [lo, hi]
-            if sc != "flood_only":
-                g = [float(r["tcp_goodput_mbps"]) for r in rs if r["tcp_goodput_mbps"] != ""]
-                d["tcp_goodput_median_mbps"] = st.median(g)
-                d["tcp_goodput_min_max"] = [min(g), max(g)]
+            gcol = {"benign_tcp": "tcp_goodput_mbps", "flood_plus_tcp": "tcp_goodput_mbps",
+                    "benign_udp": "udp_goodput_mbps"}.get(sc)
+            gtxt = "-"
+            if gcol:
+                g = _vals(rows, det, sc, gcol)
+                if g:
+                    d["goodput_median_mbps"], d["goodput_min_max"] = st.median(g), [min(g), max(g)]
+                    gtxt = "%.1f [%.1f-%.1f]" % (st.median(g), min(g), max(g))
             out["%s/%s" % (det, sc)] = d
-            print("%-10s %-15s %5d %12s %12s %20s %18s" % (
-                det, sc, len(rs), s, fl,
+            print("%-10s %-15s %5d %10s %10s %20s %18s" % (
+                det, sc, len(rs), fp, fl,
                 ("%.2f [%.2f-%.2f]" % (d["reaction_median_s"], *d["reaction_ci95"])) if "reaction_median_s" in d else "-",
-                ("%.1f [%.1f-%.1f]" % (d["tcp_goodput_median_mbps"], *d["tcp_goodput_min_max"]))
-                if "tcp_goodput_median_mbps" in d else "-"))
-    # test di confronto soglia vs ML (scipy, se disponibile)
+                gtxt))
+        print()
     try:
         from scipy import stats
         tests = {}
         for sc in ("flood_only", "flood_plus_tcp"):
-            a = [float(r["reaction_s"]) for r in rows if r["detector"] == "threshold" and r["scenario"] == sc
-                 and r["valid"] == "1" and r["reaction_s"] != ""]
-            b = [float(r["reaction_s"]) for r in rows if r["detector"] == "ml" and r["scenario"] == sc
-                 and r["valid"] == "1" and r["reaction_s"] != ""]
+            a, b = _vals(rows, "threshold", sc, "reaction_s"), _vals(rows, "ml", sc, "reaction_s")
             if a and b:
-                tests["reazione_%s_mannwhitney_p" % sc] = float(stats.mannwhitneyu(a, b).pvalue)
-        for sc in ("benign_tcp", "flood_plus_tcp"):
-            a = [float(r["tcp_goodput_mbps"]) for r in rows if r["detector"] == "threshold" and r["scenario"] == sc
-                 and r["valid"] == "1" and r["tcp_goodput_mbps"] != ""]
-            b = [float(r["tcp_goodput_mbps"]) for r in rows if r["detector"] == "ml" and r["scenario"] == sc
-                 and r["valid"] == "1" and r["tcp_goodput_mbps"] != ""]
-            if a and b:
-                tests["goodput_%s_mannwhitney_p" % sc] = float(stats.mannwhitneyu(a, b).pvalue)
-        fp = {d: [sum(int(r["false_positive"]) for r in rows if r["detector"] == d and r["scenario"] == sc
-                      and r["valid"] == "1"),
-                  sum(1 for r in rows if r["detector"] == d and r["scenario"] == sc and r["valid"] == "1")]
-              for d in DETECTORS for sc in ("benign_tcp",)}
-        if all(v[1] for v in fp.values()):
-            t, n = fp["threshold"], fp["ml"]
-            tests["falsi_positivi_benign_tcp_fisher_p"] = float(
-                stats.fisher_exact([[t[0], t[1] - t[0]], [n[0], n[1] - n[0]]])[1])
+                tests["reazione_%s_threshold_vs_ml_mannwhitney_p" % sc] = float(stats.mannwhitneyu(a, b).pvalue)
+            c = _vals(rows, "rule", sc, "reaction_s")
+            if b and c:
+                tests["reazione_%s_ml_vs_rule_mannwhitney_p" % sc] = float(stats.mannwhitneyu(b, c).pvalue)
         out["_test"] = tests
-        print("\nTest (soglia vs ML):")
+        print("Test sui tempi di reazione (Mann-Whitney):")
         for k, v in tests.items():
-            print("  %-45s p = %.2g" % (k, v))
+            print("  %-55s p = %.2g" % (k, v))
     except ImportError:
-        print("\n(scipy non disponibile: test statistici saltati)")
+        print("(scipy non disponibile: test statistici saltati)")
     json.dump(out, open(SUMMARY, "w"), indent=2)
     print("\nScritto", SUMMARY)
 
 
-def main():
-    if len(sys.argv) > 1 and sys.argv[1] == "summary":
-        return summarize()
-    quick = len(sys.argv) > 1 and sys.argv[1] == "quick"
-    n = 1 if quick else N_RUNS
+def preflight():
     code, _ = rest("GET", "/aware/status")
     if code != 200:
         die("Enforcer REST non raggiungibile: Ryu e' avviato con ryu_apps/aware_enforcer.py?")
-    if not set_detector(False, "ml", reset=True):
-        die("Impossibile caricare il modello ML: manca ~/aware_net/ml/port_detector.json?")
+    if not set_detector(False, "rule", reset=True):
+        die("Impossibile impostare il rilevatore (aware_enforcer.py aggiornato?).")
     time.sleep(1)
-    st_ = R.detector_state() or {}
-    hosts = st_.get("hosts", {})
+    hosts = (R.detector_state() or {}).get("hosts", {})
     if len(hosts) < 10 or hosts.get(API_IP) != [6, 2] or hosts.get(DB_IP) != [3, 2]:
         die("Il controller non conosce gli host (%d): esegui pingall in Mininet dopo aver avviato Ryu." % len(hosts))
     if not bottleneck_ok()[0]:
         die("Collo di bottiglia s3-eth2 non a 30 Mbit: ricrea la topologia.")
-    pids = R.get_pids()
-    os.makedirs(OUT_DIR, exist_ok=True)
-    configs = [(d, s) for d in DETECTORS for s in SCENARIOS]
-    total = n * len(configs)
-    print("S6: %d configurazioni x %d run = %d run da %d s (circa %.0f minuti)" %
-          (len(configs), n, total, DUR, total * (DUR + T_IDLE + PAUSE + 3) / 60))
+    return R.get_pids()
+
+
+def run_plan(plan, path, header_needed, pids):
+    """plan: lista di (detector, scenario, run). Ordine casuale entro ogni 'run' (giro)."""
     rnd = random.Random(11)
+    total = len(plan)
+    print("%d run da %d s (circa %.0f minuti)" % (total, DUR, total * (DUR + T_IDLE + PAUSE + 3) / 60))
+    plan = sorted(plan, key=lambda x: (x[2], rnd.random()))
     k = 0
-    with open(CSV_PATH, "w", newline="") as f:
+    with open(path, "a" if not header_needed else "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
-        w.writeheader()
-        for run in range(1, n + 1):
-            order = configs[:]
-            rnd.shuffle(order)                 # ordine casuale dentro ogni giro: niente deriva sistematica
-            for det, sc in order:
-                k += 1
-                row = one_run(det, sc, run, pids)
-                w.writerow(row)
-                f.flush()
-                if row["valid"]:
-                    extra = []
-                    if row["reaction_s"] != "":
-                        extra.append("reazione %.2f s" % float(row["reaction_s"]))
-                    if row["tcp_goodput_mbps"] != "":
-                        extra.append("TCP %.1f Mbps" % float(row["tcp_goodput_mbps"]))
-                    print("[%02d/%02d] %-9s %-15s run %02d VALIDA  limitati: %-22s %s" % (
-                        k, total, det, sc, run, row["detected_ips"] or "nessuno", ", ".join(extra)))
-                else:
-                    print("[%02d/%02d] %-9s %-15s run %02d NON VALIDA: %s" % (k, total, det, sc, run, row["reason"]))
-                time.sleep(PAUSE)
-    set_detector(False, "threshold", reset=True)
+        if header_needed:
+            w.writeheader()
+        for det, sc, run in plan:
+            k += 1
+            row = one_run(det, sc, run, pids)
+            w.writerow(row)
+            f.flush()
+            if row["valid"]:
+                extra = []
+                if row["reaction_s"] != "":
+                    extra.append("reazione %.2f s" % float(row["reaction_s"]))
+                if row["tcp_goodput_mbps"] != "":
+                    extra.append("TCP %.1f Mbps" % float(row["tcp_goodput_mbps"]))
+                if row["udp_goodput_mbps"] != "":
+                    extra.append("UDP %.1f Mbps" % float(row["udp_goodput_mbps"]))
+                print("[%02d/%02d] %-9s %-15s run %02d VALIDA  limitati: %-22s %s" % (
+                    k, total, det, sc, run, row["detected_ips"] or "nessuno", ", ".join(extra)))
+            else:
+                print("[%02d/%02d] %-9s %-15s run %02d NON VALIDA: %s" % (k, total, det, sc, run, row["reason"]))
+            time.sleep(PAUSE)
+    set_detector(False, "rule", reset=True)
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "summary":
+        return summarize()
+    os.makedirs(OUT_DIR, exist_ok=True)
+    if arg == "extra":
+        quick = len(sys.argv) > 2 and sys.argv[2] == "quick"
+        pids = preflight()
+        n_rule = 1 if quick else N_RUNS
+        n_new = 1 if quick else N_EXTRA_NEW
+        plan = [("rule", s, r) for s in ("flood_only", "benign_tcp", "flood_plus_tcp") for r in range(1, n_rule + 1)]
+        plan += [(d, s, r) for d in DETECTORS for s in ("benign_udp", "flood_bidir") for r in range(1, n_new + 1)]
+        if quick:
+            path = os.path.join(OUT_DIR, "s6_extra_quick.csv")
+            run_plan(plan, path, True, pids)
+            print("\nProva rapida scritta in", path, "(non entra nella sintesi)")
+            return
+        if not os.path.exists(CSV_PATH):
+            die("Manca %s: esegui prima la serie principale." % CSV_PATH)
+        part1 = os.path.join(OUT_DIR, "s6_runs_part1.csv")
+        if not os.path.exists(part1):
+            shutil.copy(CSV_PATH, part1)
+        old = list(csv.DictReader(open(part1)))
+        with open(CSV_PATH, "w", newline="") as f:          # stesse righe, intestazione estesa
+            w = csv.DictWriter(f, fieldnames=FIELDS)
+            w.writeheader()
+            for r in old:
+                w.writerow({k: r.get(k, "") for k in FIELDS})
+        run_plan(plan, CSV_PATH, False, pids)
+        return summarize()
+    if arg:
+        die("Argomento sconosciuto: %s" % arg)
+    if os.path.exists(CSV_PATH):
+        die("%s esiste gia': non lo sovrascrivo. Usa 'extra' per aggiungere run o 'summary'." % CSV_PATH)
+    pids = preflight()
+    if not set_detector(False, "ml", reset=True):
+        die("Impossibile caricare il modello ML: manca ~/aware_net/ml/port_detector.json?")
+    plan = [(d, s, r) for d in ("threshold", "ml") for s in ("flood_only", "benign_tcp", "flood_plus_tcp")
+            for r in range(1, N_RUNS + 1)]
+    run_plan(plan, CSV_PATH, True, pids)
     summarize()
 
 
